@@ -165,6 +165,7 @@ check() {
     for host in action key empty none; do
       expect 418 "$host.example.com" /broken "$attack" "attack with the broken exception '$host'"
     done
+    expect 307 move.example.com /go "to=https://evil.example.net/" "rejected response with a redirect of the policy"
     get move.example.com | grep -qi '^location: https://www.example.com/blocked' ||
       { echo "$version: no redirect to the address of the policy"; get move.example.com | head -n 12; failed=1; }
   fi

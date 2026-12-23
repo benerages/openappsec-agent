@@ -69,10 +69,10 @@ public:
     const std::string getOpenRedirectMode() const;
 
 private:
-    std::string csrf_protection;
-    std::string open_redirect;
-    std::string error_disclosure;
-    bool non_valid_http_methods;
+    std::string csrf_protection = "inactive";
+    std::string open_redirect = "inactive";
+    std::string error_disclosure = "inactive";
+    bool non_valid_http_methods = false;
 };
 
 class AppSecPracticeWebAttacks

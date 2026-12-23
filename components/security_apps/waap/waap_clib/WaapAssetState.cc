@@ -427,10 +427,14 @@ WaapAssetState::WaapAssetState(
     void
     fixBreakingSpace(std::string &line)
     {
+        unsigned char prev = 0;
         for (char &c : line) {
-            if (c == (char)0xA0) { // "non-breaking space"
+            unsigned char ch = (unsigned char)c;
+            // "non-breaking space", but not the second byte of a Latin letter such as U+00E0 (see isLatinLetter)
+            if (ch == 0xA0 && (prev < 0xC3 || prev > 0xC5)) {
                 c = ' '; // convert to normal space
             }
+            prev = ch;
         }
     }
 
