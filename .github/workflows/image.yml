@@ -1,0 +1,50 @@
+name: Image
+
+# Pull requests and main: build and test. A tag v<upstream version>-<number>, such as v1.1.38-1, also publishes the image.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest  # x64; upstream has no images for ARM
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's Docker Hub login is sometimes refused; the images needed here are public.
+      - run: docker logout
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+        run: |
+          docker build -f docker/Dockerfile --build-arg "AGENT_VERSION=$VERSION" --target build -t build .
+          docker build -f docker/Dockerfile --build-arg "AGENT_VERSION=$VERSION" -t image .
+      # not during docker build: rest_server_ut needs a normal network
+      # Time limit and repetition: connection_comp_ut sometimes waits forever for a connection.
+      - name: Unit tests
+        run: docker run --rm build sh -c 'cd /src && ctest --output-on-failure --timeout 60 --repeat until-pass:3 -j"$(nproc)"'
+      - name: An attack is blocked
+        run: .github/scripts/smoke-test.sh image ghcr.io/openappsec/nginx-attachment:1.1.38
+      - name: Publish
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/openappsec-agent
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          version=${GITHUB_REF_NAME#v}
+          for tag in "$version" latest; do
+            docker tag image "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

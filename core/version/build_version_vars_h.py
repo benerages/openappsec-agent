@@ -8,12 +8,12 @@ import sys
 # collect build data
 
 now = datetime.datetime.now()
-build_id = ""
+build_id = os.getenv("AGENT_VERSION", "")  # changed in this fork: was always empty here
 is_public = "true"
 username = "%s" % getpass.getuser()
 timestamp = "%s%s" % (now.replace(microsecond=0).isoformat(), time.strftime("%z"))
 version_prefix = ""
-full_version = "private"
+full_version = build_id or "private"
 
 branch = os.getenv("CI_COMMIT_REF_NAME")
 if branch is None:

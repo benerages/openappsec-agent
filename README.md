@@ -1,3 +1,20 @@
+> **Unofficial fork.** This is a fork of [openappsec/openappsec](https://github.com/openappsec/openappsec) (agent 1.1.38), maintained for use with [openappsec-ui](https://github.com/benerages/openappsec-ui) and local management. It is not affiliated with or supported by Check Point. Please report problems with this fork here, not upstream.
+
+## This fork
+
+`docker build -f docker/Dockerfile -t openappsec-agent .` builds the agent image from source (x64; upstream has no images for ARM).
+
+Changes to upstream:
+
+- `docker/Dockerfile` and `.github/`: build, unit tests, a test with a real attack, and the image.
+- `core/version/build_version_vars_h.py`: the version can be set with `AGENT_VERSION`.
+- The image does not contain the two installers that upstream ships as binaries without source (agent intelligence and CrowdSec), so `CROWDSEC_ENABLED=true` does not work with it.
+- `EULA.txt` is no longer in the package: it belongs to Check Point's commercial products and contradicts the Apache license of this code.
+
+The image contains the basic ML model of this repository. You can mount the advanced model as with the upstream image; it has a license of its own.
+
+---
+
 <div align=center>
 <img src="https://i2-s3-ui-static-content-prod-10.s3.eu-west-1.amazonaws.com/elpis/tree-no-bg-256.png" width="100" height="100"> 
 <h1>openappsec/openappsec</h1>
