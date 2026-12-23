@@ -6,6 +6,7 @@ agent_image=$1
 nginx_image=$2
 name=openappsec-tuning-$$
 dir=$(mktemp -d)
+# shellcheck disable=SC2329  # called by trap
 clean() {
   docker rm -f -v "$name-agent" "$name-nginx" "$name-storage" >/dev/null 2>&1 || true
   docker volume rm "$name" >/dev/null 2>&1 || true
@@ -58,7 +59,13 @@ chmod -R a+rX "$dir"
 docker network create "$name" >/dev/null
 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs "$name" >/dev/null
 docker run -d --name "$name-storage" --network "$name" --network-alias storage \
-  -v "$dir/storage.py:/storage.py:ro" python:3-alpine python /storage.py >/dev/null
+  -v "$dir/storage.py:/storage.py:ro" --entrypoint python3 "$agent_image" -u /storage.py >/dev/null
+# the agent asks for the decisions once at the start, and then only every 30 minutes
+i=0
+until docker exec "$name-storage" python3 -c 'import socket; socket.create_connection(("127.0.0.1", 80), 1)' 2>/dev/null; do
+  i=$((i + 1)); [ "$i" -lt 30 ] || { echo "the storage does not start"; exit 1; }
+  sleep 1
+done
 docker run -d --name "$name-agent" --network "$name" --ipc shareable -e autoPolicyLoad=true -e registered_server=NGINX \
   -e SHARED_STORAGE_HOST=storage -e LEARNING_HOST=storage \
   -v "$name:/dev/shm/check-point" -v "$dir/policy:/ext/appsec" "$agent_image" >/dev/null
@@ -75,6 +82,12 @@ i=0 blocked=0
 while [ "$blocked" -lt 4 ]; do
   case $(attack / "id=1' or 1=1--") in 403) blocked=$((blocked + 1)) ;; *) blocked=0 ;; esac
   i=$((i + 1)); [ "$i" -lt 60 ] || { echo "attacks are not blocked"; exit 1; }
+  sleep 1
+done
+
+i=0
+until docker logs "$name-storage" 2>&1 | grep -q 'tuning/decisions.data.* 200 '; do
+  i=$((i + 1)); [ "$i" -lt 60 ] || { echo "the agent does not get the decisions"; exit 1; }
   sleep 1
 done
 
