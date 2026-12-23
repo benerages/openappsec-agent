@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "exceptions_section.h"
 
@@ -139,6 +141,12 @@ bool
 AppsecExceptionSpec::isOneCondition() const
 {
     return conditions_number == 1;
+}
+
+bool
+AppsecExceptionSpec::isValid() const
+{
+    return conditions_number > 0 && valid_actions.count(action) > 0;
 }
 
 void

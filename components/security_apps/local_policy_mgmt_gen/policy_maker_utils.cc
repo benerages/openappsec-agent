@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "policy_maker_utils.h"
 
@@ -641,6 +643,7 @@ extractWebUserResponseTriggerSectionrData
     const T &web_user_res_spec)
 {
     string mode = web_user_res_spec.getMode();
+    if (mode == "response-code-only") mode = "Response Code"; // the name that WebTriggerConf knows
     string response_body = web_user_res_spec.getMessageBody();
     string response_title = web_user_res_spec.getMessageTitle();
     int response_code = web_user_res_spec.getHttpResponseCode();
@@ -692,10 +695,12 @@ createWebUserResponseTriggerSection<V1beta2AppsecLinuxPolicy>(
             web_user_res_annotation_name,
             policy
         );
-    return extractWebUserResponseTriggerSectionrData<NewAppSecCustomResponse>(
+    auto web_user_res = extractWebUserResponseTriggerSectionrData<NewAppSecCustomResponse>(
                 web_user_res_annotation_name,
                 web_user_res_spec
             );
+    web_user_res.setRedirect(web_user_res_spec.getRedirectUrl(), web_user_res_spec.getRedirectAddXEventId());
+    return web_user_res;
 }
 
 vector<SourcesIdentifiers>
@@ -806,6 +811,13 @@ createExceptionSection(
         getAppsecExceptionSpec<T, AppsecException>(exception_annotation_name, policy);
     vector<InnerException> res;
     for (auto exception : exception_spec.getExceptions()) {
+        if (!exception.isValid()) {
+            dbgError(D_LOCAL_POLICY)
+                << "Ignoring the exception "
+                << exception_annotation_name
+                << ": it has no known condition or an unknown action";
+            continue;
+        }
         ExceptionMatch exception_match(exception);
         ExceptionBehavior exception_behavior(exception.getAction());
         res.push_back(InnerException(exception_behavior, exception_match));
@@ -822,6 +834,13 @@ createExceptionSection<V1beta2AppsecLinuxPolicy>(
 {
     NewAppsecException exception_spec =
         getAppsecExceptionSpec<V1beta2AppsecLinuxPolicy, NewAppsecException>(exception_annotation_name, policy);
+    if (!exception_spec.isValid()) {
+        dbgError(D_LOCAL_POLICY)
+            << "Ignoring the exception "
+            << exception_annotation_name
+            << ": it has no condition, an unknown one or an unknown action";
+        return {};
+    }
     ExceptionMatch exception_match(exception_spec);
     ExceptionBehavior exception_behavior(exception_spec.getAction());
     InnerException inner_exception(exception_behavior, exception_match);

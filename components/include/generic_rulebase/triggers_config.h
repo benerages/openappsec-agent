@@ -64,6 +64,14 @@ public:
     /// \return True if the two WebTriggerConf objects are equal, otherwise false.
     bool operator==(const WebTriggerConf &other) const;
 
+    /// \brief Whether the response is for every practice of the rule, as in a local policy.
+    /// \return True if a verdict without a response of its own uses this one.
+    bool
+    isForAllPractices() const
+    {
+        return all_practices;
+    }
+
     /// \brief Get the response code for the trigger.
     /// \return The response code.
     uint
@@ -129,6 +137,7 @@ private:
     std::string response_body;
     std::string redirect_url;
     std::string content_type;
+    bool all_practices = false;
     uint response_code;
     bool add_event_id_to_header = false;
 };

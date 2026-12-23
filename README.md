@@ -11,6 +11,14 @@ Changes to upstream:
 - The image does not contain the two installers that upstream ships as binaries without source (agent intelligence and CrowdSec), so `CROWDSEC_ENABLED=true` does not work with it.
 - `EULA.txt` is no longer in the package: it belongs to Check Point's commercial products and contradicts the Apache license of this code.
 
+Fixes:
+
+- Exceptions with more than two conditions, or more than two values for one, are read completely. Upstream reads only the first two for `accept`, `drop` and `suppressLog`, so such an exception covers more than it says (three conditions) or less (three values).
+- An exception with an unknown action or without a known condition is ignored, with an error in the log of the orchestration service, and the rest of the policy applies. Upstream can lose the whole policy or the exceptions of the rule, and in `v1beta2` it takes an unknown action for `accept`. In `v1beta2` this also goes for an exception with one unknown key among others; in `v1beta1` an unknown key next to known ones is still not noticed. A broken `drop` exception does not block anything, so test new ones.
+- `custom-response` of a local policy works: the response code, the page or, in `v1beta2`, the redirect of the policy is sent. Upstream always sends its own page with 403.
+- Request bodies in gzip no longer leak memory ([upstream issue 470](https://github.com/openappsec/openappsec/issues/470)).
+- The output of shell commands is read completely, also when a line arrives in parts.
+
 The image contains the basic ML model of this repository. You can mount the advanced model as with the upstream image; it has a license of its own.
 
 ---

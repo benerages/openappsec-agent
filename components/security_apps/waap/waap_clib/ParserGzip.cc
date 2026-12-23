@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "ParserGzip.h"
 #include "debug.h"
@@ -75,8 +77,9 @@ size_t ParserGzip::push(const char *buf, size_t len) {
         if (res.num_output_bytes != 0 &&
                 m_receiver.onValue(reinterpret_cast<const char *>(res.output), res.num_output_bytes) != 0) {
             m_state = s_error;
-            break;
         }
+        free(res.output);
+        if (m_state == s_error) break;
 
         if (res.is_last_chunk) {
             m_state = s_done;

@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "appsec_practice_section.h"
 #include <algorithm>
@@ -353,11 +355,15 @@ void
 ParsedMatch::save(cereal::JSONOutputArchive &out_ar) const
 {
     if (parsed_match.size() > 0) {
-        out_ar(cereal::make_nvp("operator", operator_type));
-        int i = 0;
-        for (const ParsedMatch &operand : parsed_match) {
-            i++;
-            out_ar(cereal::make_nvp("operand" + to_string(i), operand));
+        out_ar(cereal::make_nvp("operator", operator_type), cereal::make_nvp("operand1", parsed_match[0]));
+        // Waap::Override::Match reads two operands: the others go into a match of their own
+        if (parsed_match.size() == 2) {
+            out_ar(cereal::make_nvp("operand2", parsed_match[1]));
+        } else if (parsed_match.size() > 2) {
+            ParsedMatch others;
+            others.operator_type = operator_type;
+            others.parsed_match.assign(parsed_match.begin() + 1, parsed_match.end());
+            out_ar(cereal::make_nvp("operand2", others));
         }
     } else {
         out_ar(

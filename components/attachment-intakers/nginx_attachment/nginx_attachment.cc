@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "nginx_attachment.h"
 
@@ -1507,10 +1509,15 @@ private:
             nginx_attachment_event.addTrafficVerdictCounter(nginxAttachmentEvent::trafficVerdict::DROP);
             verdict_to_send.modification_count = 1;
             ScopedContext ctx;
-            set<string> triggers_set{verdict.getWebUserResponseID()};
-            ctx.registerValue<set<GenericConfigId>>(TriggerMatcher::ctx_key, triggers_set);
+            // A local policy names no response per practice, its rule has one for all of them
+            if (!verdict.getWebUserResponseID().empty()) {
+                set<string> triggers_set{verdict.getWebUserResponseID()};
+                ctx.registerValue<set<GenericConfigId>>(TriggerMatcher::ctx_key, triggers_set);
+            }
             auto web_trigger_config = getConfiguration<WebTriggerConf>("rulebase", "webUserResponse");
-            WebTriggerConf web_trigger_conf = web_trigger_config.ok() ?
+            bool use_config = web_trigger_config.ok() &&
+                (!verdict.getWebUserResponseID().empty() || web_trigger_config.unpack().isForAllPractices());
+            WebTriggerConf web_trigger_conf = use_config ?
                 web_trigger_config.unpack() : WebTriggerConf::default_trigger_conf;
 
             if (web_trigger_conf.getDetailsLevel() == "Custom Block Page") {

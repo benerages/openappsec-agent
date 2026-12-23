@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #ifndef __EXCEPTPIONS_SECTION_H__
 #define __EXCEPTPIONS_SECTION_H__
@@ -42,6 +44,7 @@ public:
     const std::vector<std::string> & getSourceIp() const;
     const std::vector<std::string> & getUrl() const;
     bool isOneCondition() const;
+    bool isValid() const;
 
 private:
     int conditions_number = 0;
