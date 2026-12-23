@@ -37,7 +37,7 @@ jobs:
       - name: An attack is blocked
         run: .github/scripts/smoke-test.sh image ghcr.io/openappsec/nginx-attachment:1.1.38
       - name: Policies are read as written
-        run: .github/scripts/policy-test.sh image ghcr.io/openappsec/nginx-attachment:1.1.38
+        run: .github/scripts/policy-test.sh image ghcr.io/benerages/openappsec-nginx:latest
       - name: Save the tested image
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: docker save image | gzip > image.tar.gz

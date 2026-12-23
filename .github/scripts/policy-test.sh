@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check what the agent makes of policies: exceptions with three conditions, broken exceptions, custom responses.
+# Check what the agent makes of policies: exceptions with three conditions, broken exceptions, custom responses, protections.
 #   policy-test.sh <agent image> <nginx image>
 set -eu
 agent_image=$1
@@ -31,7 +31,8 @@ policies:
     - {host: page.example.com, mode: prevent-learn, practices: [webapp], triggers: [log], custom-response: page}
 practices:
   - name: webapp
-    web-attacks: {minimum-confidence: high, override-mode: prevent-learn}
+    web-attacks: {minimum-confidence: high, override-mode: prevent-learn,
+      protections: {csrf-protection: inactive, error-disclosure: inactive, open-redirect: prevent-learn}}
 log-triggers:
   - name: log
     appsec-logging: {detect-events: true, prevent-events: true, all-web-requests: false}
@@ -73,7 +74,8 @@ policies:
 threatPreventionPractices:
   - name: webapp
     practiceMode: inherited
-    webAttacks: {overrideMode: prevent-learn, minimumConfidence: high}
+    webAttacks: {overrideMode: prevent-learn, minimumConfidence: high,
+      protections: {csrfProtection: inactive, errorDisclosure: inactive, openRedirect: prevent-learn}}
     intrusionPrevention: {overrideMode: inactive, maxPerformanceImpact: medium, minSeverityLevel: medium,
       minCveYear: 2016, highConfidenceEventAction: inherited, mediumConfidenceEventAction: inherited,
       lowConfidenceEventAction: detect}
@@ -113,7 +115,8 @@ load_module /usr/lib/nginx/modules/ngx_cp_attachment_module.so;
 events {}
 http {
   server { listen 80; location / { proxy_pass http://127.0.0.1:81; } }
-  server { listen 127.0.0.1:81; cp-nano-nginx-attachment off; location / { return 200 "ok"; } }
+  server { listen 127.0.0.1:81; cp-nano-nginx-attachment off; location / { return 200 "ok"; }
+    location /go { return 302 $arg_to; } }
 }
 EOF
 chmod -R a+rX "$dir"
@@ -151,6 +154,10 @@ check() {
   expect 418 b.example.com /allowed "$attack" "attack on another host than that of the exception"
   expect 418 a.example.com /broken "$attack" "attack on the path of a broken exception"
   expect 200 a.example.com /other "id=1" "harmless request"
+  expect 200 a.example.com /other "q=L%C3%A4s%20mer%20om%20oss" "words with letters beyond ASCII"
+  expect 418 a.example.com /other "q=1'%20%C3%BCnion%20s%C3%A9lect%20user,pass%20fr%C3%B6m%20users--" "attack with such letters"
+  expect 302 a.example.com /go "to=/home" "redirect to the same site"
+  expect 418 a.example.com /go "to=https://evil.example.net/" "redirect to another site that the client names"
   get() { curl -s -m 5 -i -H "Host: $1" "http://$address/other?$attack" || true; }
   expect 406 page.example.com /other "$attack" "attack on a host with a page of its own"
   get page.example.com | grep -q 'Own body' || { echo "$version: the page does not have the text of the policy"; failed=1; }

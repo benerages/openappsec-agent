@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -825,6 +826,22 @@ inline char convertSpecialUnicode(uint32_t code) {
     {
         return '\n';
     }
+}
+
+// Detect Latin letters with diacritics and ligatures (U+00C0 to U+017F, without the signs for times and divided by).
+inline bool isLatinLetter(uint32_t code) {
+    return code >= 0xC0 && code <= 0x17F && code != 0xD7 && code != 0xF7;
+}
+
+// Convert such a letter to its base letter. Without it the letters around would be joined to another word:
+// the Swedish "l\u00e4s" to the command "ls".
+inline char convertLatinLetter(uint32_t code) {
+    assert(isLatinLetter(code));
+    static const char *xlat =
+        "AAAAAAACEEEEIIIIDNOOOOO?OUUUUYTsaaaaaaaceeeeiiiidnooooo?ouuuuyty"
+        "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlL"
+        "lLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    return xlat[code - 0xC0];
 }
 
 inline void stripSpaces(std::string &text) {
