@@ -10,8 +10,12 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+// Changed in the fork benerages/openappsec-agent, see README.md
 
 #include "TuningDecisions.h"
+
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "i_mainloop.h"
 #include "i_serialize.h"
 #include "waap.h"
@@ -96,19 +100,20 @@ TuningDecisionEnum TuningDecision::convertDecision(string decisionStr)
 
 TuningDecisionType TuningDecision::convertDecisionType(string decisionTypeStr)
 {
-    if (decisionTypeStr == "source")
+    // The local tuning service takes the type from a column of PostgreSQL, which has only lowercase letters
+    if (boost::iequals(decisionTypeStr, "source"))
     {
         return TuningDecisionType::SOURCE;
     }
-    if (decisionTypeStr == "url")
+    if (boost::iequals(decisionTypeStr, "url"))
     {
         return TuningDecisionType::URL;
     }
-    if (decisionTypeStr == "parameterName")
+    if (boost::iequals(decisionTypeStr, "parameterName"))
     {
         return TuningDecisionType::PARAM_NAME;
     }
-    if (decisionTypeStr == "parameterValue")
+    if (boost::iequals(decisionTypeStr, "parameterValue"))
     {
         return TuningDecisionType::PARAM_VALUE;
     }
