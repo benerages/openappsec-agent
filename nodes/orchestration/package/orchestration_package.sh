@@ -1,6 +1,7 @@
 #!/bin/sh
 
 # Copyright Check Point Software Technologies LTD
+# Changed in the fork benerages/openappsec-agent: EULA.txt is not installed.
 FILESYSTEM_PATH="/etc/cp"
 LOG_FILE_PATH="/var/log"
 SMB_LOG_FILE_PATH="/storage"
@@ -1040,7 +1041,6 @@ install_orchestration()
     cp_exec "cp ${CP_PACKAGE_LIST_NAME} ${FILESYSTEM_PATH}/${SCRIPTS_PATH}/${CP_PACKAGE_LIST_NAME}"
     cp_exec "chmod +x ${FILESYSTEM_PATH}/${SCRIPTS_PATH}/${CP_PACKAGE_LIST_NAME}"
 
-    cp_exec "cp -f EULA.txt ${FILESYSTEM_PATH}/EULA.txt"
     cp_exec "cp -f Licenses-for-Third-Party-Components.txt ${FILESYSTEM_PATH}/Licenses-for-Third-Party-Components.txt"
 
     install_public_key
