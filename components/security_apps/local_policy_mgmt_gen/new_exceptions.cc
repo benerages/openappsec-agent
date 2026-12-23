@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "new_exceptions.h"
 
@@ -19,6 +21,17 @@ USE_DEBUG_FLAG(D_LOCAL_POLICY);
 
 // LCOV_EXCL_START Reason: no test exist
 static const set<string> valid_actions = {"skip", "accept", "drop", "suppressLog"};
+static const set<string> valid_keys = {
+    "countryCode",
+    "countryName",
+    "hostName",
+    "paramName",
+    "paramValue",
+    "protectionName",
+    "sourceIdentifier",
+    "sourceIp",
+    "url"
+};
 
 void
 NewAppsecExceptionCondition::load(cereal::JSONInputArchive &archive_in)
@@ -49,13 +62,19 @@ NewAppsecException::load(cereal::JSONInputArchive &archive_in)
     parseAppsecJSONKey<string>("appsecClassName", appsec_class_name, archive_in);
     if (valid_actions.count(action) == 0) {
         dbgWarning(D_LOCAL_POLICY) << "AppSec exception action invalid: " << action;
-        action = "accept";
     }
     parseMandatoryAppsecJSONKey<vector<NewAppsecExceptionCondition>>("condition", conditions, archive_in);
-    if (conditions.empty()) {
-        dbgWarning(D_LOCAL_POLICY) << "AppSec exception conditions empty";
-        throw PolicyGenException("AppSec exception conditions empty");
+}
+
+bool
+NewAppsecException::isValid() const
+{
+    if (conditions.empty() || valid_actions.count(action) == 0) return false;
+    // without a condition that is not understood, the exception would cover more than it says
+    for (const NewAppsecExceptionCondition &condition : conditions) {
+        if (valid_keys.count(condition.getKey()) == 0) return false;
     }
+    return true;
 }
 
 void

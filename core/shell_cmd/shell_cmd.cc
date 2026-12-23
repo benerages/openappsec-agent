@@ -10,10 +10,15 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #include "shell_cmd.h"
 
+#include <cerrno>
+#include <cstring>
 #include <fcntl.h>
+#include <unistd.h>
 
 #include "singleton.h"
 #include "i_time_get.h"
@@ -83,16 +88,23 @@ public:
         auto timer = Singleton::Consume<I_TimeGet>::by<ShellCmd>();
         chrono::microseconds timeout = timer->getMonotonicTime() + chrono::milliseconds(ms_tmout);
         string result;
-        while (!feof(pipe)) {
+        while (true) {
             if (timer->getMonotonicTime() >= timeout ) {
                 pclose(pipe);
                 dbgWarning(D_INFRA_API) << "Reached timeout while executing shell command: " << cmd;
                 return genError("Reached timeout while executing shell command: " + cmd);
             }
 
-            char buffer[128];
-            bool did_get = fgets(buffer, sizeof(buffer)-1, pipe) != nullptr;
-            if (did_get) result += buffer;
+            // not fgets: on a pipe that does not block, the one of musl loses a line that has come only in part
+            char buffer[4096];
+            ssize_t len = read(fileno(pipe), buffer, sizeof(buffer));
+            if (len == 0) break;
+            if (len < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                dbgWarning(D_INFRA_API) << "Failed to read the output of: " << cmd << ". Error: " << strerror(errno);
+                break;
+            }
+            bool did_get = len > 0;
+            if (did_get) result.append(buffer, len);
             if (do_yield && mainloop != nullptr) mainloop->yield(!did_get);
         }
 

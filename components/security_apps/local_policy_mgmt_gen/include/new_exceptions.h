@@ -10,6 +10,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed in the fork benerages/openappsec-agent, see README.md.
 
 #ifndef __NEW_EXCEPTIONS_H__
 #define __NEW_EXCEPTIONS_H__
@@ -45,6 +47,7 @@ public:
 
     const std::string & getName() const;
     const std::string & getAction() const;
+    bool isValid() const;
     const std::string & getAppSecClassName() const;
     const std::vector<std::string> getCountryCode() const;
     const std::vector<std::string> getCountryName() const;
