@@ -153,11 +153,26 @@ WebUserResponseTriggerSection::WebUserResponseTriggerSection(
 }
 
 void
+WebUserResponseTriggerSection::setRedirect(const string &_redirect_url, bool _add_event_id)
+{
+    redirect_url = _redirect_url;
+    add_event_id = _add_event_id;
+}
+
+void
 WebUserResponseTriggerSection::save(cereal::JSONOutputArchive &out_ar) const
 {
+    if (details_level == "Redirect") {
+        out_ar(
+            cereal::make_nvp("redirect URL",    redirect_url),
+            cereal::make_nvp("xEventId",        add_event_id),
+            cereal::make_nvp("eventIdInHeader", add_event_id)
+        );
+    }
     out_ar(
         cereal::make_nvp("context",       context),
         cereal::make_nvp("triggerName",   name),
+        cereal::make_nvp("allPractices",  true),
         cereal::make_nvp("details level", details_level),
         cereal::make_nvp("response body", response_body),
         cereal::make_nvp("response code", response_code),

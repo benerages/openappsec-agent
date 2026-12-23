@@ -695,10 +695,12 @@ createWebUserResponseTriggerSection<V1beta2AppsecLinuxPolicy>(
             web_user_res_annotation_name,
             policy
         );
-    return extractWebUserResponseTriggerSectionrData<NewAppSecCustomResponse>(
+    auto web_user_res = extractWebUserResponseTriggerSectionrData<NewAppSecCustomResponse>(
                 web_user_res_annotation_name,
                 web_user_res_spec
             );
+    web_user_res.setRedirect(web_user_res_spec.getRedirectUrl(), web_user_res_spec.getRedirectAddXEventId());
+    return web_user_res;
 }
 
 vector<SourcesIdentifiers>

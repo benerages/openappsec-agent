@@ -34,12 +34,14 @@ public:
     const std::string & getMessageTitle() const;
     const std::string & getAppSecClassName() const;
     const std::string & getMode() const;
+    const std::string & getRedirectUrl() const;
+    bool getRedirectAddXEventId() const;
     const std::string & getName() const;
     void setName(const std::string &_name);
 
 private:
-    bool            redirect_add_x_event_id;
-    int             http_response_code;
+    bool            redirect_add_x_event_id = false;
+    int             http_response_code = 403;
     std::string     appsec_class_name;
     std::string     redirect_url;
     std::string     message_title;

@@ -105,6 +105,8 @@ public:
         const std::string &_response_title
     );
 
+    void setRedirect(const std::string &_redirect_url, bool _add_event_id);
+
     void save(cereal::JSONOutputArchive &out_ar) const;
 
     const std::string & getTriggerId() const;
@@ -114,6 +116,8 @@ private:
     std::string name;
     std::string context;
     std::string details_level;
+    std::string redirect_url;
+    bool add_event_id = false;
     std::string response_body;
     std::string response_title;
     int response_code;

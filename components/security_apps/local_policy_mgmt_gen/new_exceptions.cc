@@ -36,8 +36,9 @@ static const set<string> valid_keys = {
 void
 NewAppsecExceptionCondition::load(cereal::JSONInputArchive &archive_in)
 {
-    parseMandatoryAppsecJSONKey<string>("key", key, archive_in);
-    parseMandatoryAppsecJSONKey<string>("value", value, archive_in);
+    // not mandatory: an incomplete exception is ignored (isValid) and must not cost the whole policy
+    parseAppsecJSONKey<string>("key", key, archive_in);
+    parseAppsecJSONKey<string>("value", value, archive_in);
     dbgTrace(D_LOCAL_POLICY) << "Parsed exception condition: Key: " << key << " Value: " << value;
 }
 
@@ -58,12 +59,12 @@ NewAppsecException::load(cereal::JSONInputArchive &archive_in)
 {
     dbgTrace(D_LOCAL_POLICY) << "Loading New AppSec exception";
     parseAppsecJSONKey<string>("name", name, archive_in);
-    parseMandatoryAppsecJSONKey<string>("action", action, archive_in, "accept");
+    parseAppsecJSONKey<string>("action", action, archive_in);
     parseAppsecJSONKey<string>("appsecClassName", appsec_class_name, archive_in);
     if (valid_actions.count(action) == 0) {
         dbgWarning(D_LOCAL_POLICY) << "AppSec exception action invalid: " << action;
     }
-    parseMandatoryAppsecJSONKey<vector<NewAppsecExceptionCondition>>("condition", conditions, archive_in);
+    parseAppsecJSONKey<vector<NewAppsecExceptionCondition>>("condition", conditions, archive_in);
 }
 
 bool
@@ -72,7 +73,7 @@ NewAppsecException::isValid() const
     if (conditions.empty() || valid_actions.count(action) == 0) return false;
     // without a condition that is not understood, the exception would cover more than it says
     for (const NewAppsecExceptionCondition &condition : conditions) {
-        if (valid_keys.count(condition.getKey()) == 0) return false;
+        if (valid_keys.count(condition.getKey()) == 0 || condition.getvalue().empty()) return false;
     }
     return true;
 }

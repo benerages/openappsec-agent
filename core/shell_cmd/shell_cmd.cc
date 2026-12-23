@@ -100,8 +100,10 @@ public:
             ssize_t len = read(fileno(pipe), buffer, sizeof(buffer));
             if (len == 0) break;
             if (len < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-                dbgWarning(D_INFRA_API) << "Failed to read the output of: " << cmd << ". Error: " << strerror(errno);
-                break;
+                string error = strerror(errno);
+                pclose(pipe);
+                dbgWarning(D_INFRA_API) << "Failed to read the output of: " << cmd << ". Error: " << error;
+                return genError("Failed to read the output of: " + cmd + ". Error: " + error);
             }
             bool did_get = len > 0;
             if (did_get) result.append(buffer, len);

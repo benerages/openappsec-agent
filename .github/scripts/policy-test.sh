@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check what the agent makes of policies: exceptions with three conditions, broken exceptions, response codes.
+# Check what the agent makes of policies: exceptions with three conditions, broken exceptions, custom responses.
 #   policy-test.sh <agent image> <nginx image>
 set -eu
 agent_image=$1
@@ -27,6 +27,8 @@ policies:
     triggers: [log]
     custom-response: teapot
     exceptions: [three, broken-action, broken-key]
+  specific-rules:
+    - {host: page.example.com, mode: prevent-learn, practices: [webapp], triggers: [log], custom-response: page}
 practices:
   - name: webapp
     web-attacks: {minimum-confidence: high, override-mode: prevent-learn}
@@ -36,6 +38,7 @@ log-triggers:
     log-destination: {cloud: false, stdout: {format: json}}
 custom-responses:
   - {name: teapot, mode: response-code-only, http-response-code: 418}
+  - {name: page, mode: block-page, http-response-code: 406, message-title: Own title, message-body: Own body}
 exceptions:
   - {name: three, action: accept, hostName: [a.example.com], sourceIp: [0.0.0.0/0], url: [/allowed]}
   - {name: broken-action, action: acept, url: [/broken]}
@@ -52,7 +55,21 @@ policies:
     customResponse: teapot
     sourceIdentifiers: ""
     trustedSources: ""
-    exceptions: [three, broken-action, broken-key]
+    exceptions: [three]
+  # the agent uses only the first exception of a rule here, so each broken one has a rule of its own
+  specificRules:
+    - {host: action.example.com, mode: prevent-learn, threatPreventionPractices: [webapp], accessControlPractices: [access],
+        triggers: [log], sourceIdentifiers: "", trustedSources: "", customResponse: teapot, exceptions: [broken-action]}
+    - {host: key.example.com, mode: prevent-learn, threatPreventionPractices: [webapp], accessControlPractices: [access],
+        triggers: [log], sourceIdentifiers: "", trustedSources: "", customResponse: teapot, exceptions: [broken-key]}
+    - {host: empty.example.com, mode: prevent-learn, threatPreventionPractices: [webapp], accessControlPractices: [access],
+        triggers: [log], sourceIdentifiers: "", trustedSources: "", customResponse: teapot, exceptions: [broken-empty]}
+    - {host: none.example.com, mode: prevent-learn, threatPreventionPractices: [webapp], accessControlPractices: [access],
+        triggers: [log], sourceIdentifiers: "", trustedSources: "", customResponse: teapot, exceptions: [broken-none]}
+    - {host: page.example.com, mode: prevent-learn, threatPreventionPractices: [webapp], accessControlPractices: [access],
+        triggers: [log], sourceIdentifiers: "", trustedSources: "", customResponse: page}
+    - {host: move.example.com, mode: prevent-learn, threatPreventionPractices: [webapp], accessControlPractices: [access],
+        triggers: [log], sourceIdentifiers: "", trustedSources: "", customResponse: move}
 threatPreventionPractices:
   - name: webapp
     practiceMode: inherited
@@ -76,6 +93,8 @@ logTriggers:
     logDestination: {cloud: false, stdout: {format: json}}
 customResponses:
   - {name: teapot, mode: response-code-only, httpResponseCode: 418}
+  - {name: page, mode: block-page, httpResponseCode: 406, messageTitle: Own title, messageBody: Own body}
+  - {name: move, mode: redirect, redirectUrl: "https://www.example.com/blocked", redirectAddXEventId: false}
 exceptions:
   - name: three
     action: accept
@@ -85,7 +104,9 @@ exceptions:
     condition: [{key: url, value: /broken}]
   - name: broken-key
     action: accept
-    condition: [{key: hostName, value: a.example.com}, {key: urll, value: /broken}]
+    condition: [{key: url, value: /broken}, {key: urll, value: /broken}]
+  - {name: broken-empty, action: accept, condition: []}
+  - {name: broken-none, action: accept}
 EOF
 cat > "$dir/nginx.conf" <<'EOF'
 load_module /usr/lib/nginx/modules/ngx_cp_attachment_module.so;
@@ -130,6 +151,16 @@ check() {
   expect 418 b.example.com /allowed "$attack" "attack on another host than that of the exception"
   expect 418 a.example.com /broken "$attack" "attack on the path of a broken exception"
   expect 200 a.example.com /other "id=1" "harmless request"
+  get() { curl -s -m 5 -i -H "Host: $1" "http://$address/other?$attack" || true; }
+  expect 406 page.example.com /other "$attack" "attack on a host with a page of its own"
+  get page.example.com | grep -q 'Own body' || { echo "$version: the page does not have the text of the policy"; failed=1; }
+  if [ "$version" = v1beta2 ]; then
+    for host in action key empty none; do
+      expect 418 "$host.example.com" /broken "$attack" "attack with the broken exception '$host'"
+    done
+    get move.example.com | grep -qi '^location: https://www.example.com/blocked' ||
+      { echo "$version: no redirect to the address of the policy"; get move.example.com | head -n 12; failed=1; }
+  fi
   [ "$failed" = 0 ] && echo "$version: as expected"
 }
 check v1beta1 & first=$!

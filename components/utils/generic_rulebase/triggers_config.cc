@@ -39,6 +39,7 @@ void
 WebTriggerConf::load(cereal::JSONInputArchive &archive_in)
 {
     try {
+        parseJSONKey<bool>("allPractices", all_practices, archive_in);
         parseJSONKey<string>("details level", details_level, archive_in);
         if (details_level == "Redirect") {
             parseJSONKey<string>("redirect URL", redirect_url, archive_in);

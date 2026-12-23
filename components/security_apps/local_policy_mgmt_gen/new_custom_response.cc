@@ -15,6 +15,7 @@
 
 #define MIN_RESPONSE_CODE 100
 #define MAX_RESPOMSE_CODE 599
+#define MAX_REDIRECT_URL_LEN 400 // the attachment has 512 bytes for the URL and the event id
 
 using namespace std;
 
@@ -22,7 +23,7 @@ USE_DEBUG_FLAG(D_LOCAL_POLICY);
 // LCOV_EXCL_START Reason: no test exist
 
 static const map<string, string> mode_to_appsec_mode_val = {
-    {"block-page", "Redirect"},
+    {"block-page", "block-page"},
     {"response-code-only", "Response Code"},
     {"redirect", "Redirect"}
 };
@@ -60,6 +61,12 @@ NewAppSecCustomResponse::load(cereal::JSONInputArchive &archive_in)
     } else {
         mode = mode_to_appsec_mode_val.at(mode);
     }
+    if (mode == "Redirect" && (redirect_url.empty() || redirect_url.size() > MAX_REDIRECT_URL_LEN)) {
+        dbgWarning(D_LOCAL_POLICY)
+            << "AppSec web user response without a usable redirectUrl, sending only the response code: "
+            << name;
+        mode = "Response Code";
+    }
 }
 
 void
@@ -96,6 +103,18 @@ const string &
 NewAppSecCustomResponse::getMode() const
 {
     return mode;
+}
+
+const string &
+NewAppSecCustomResponse::getRedirectUrl() const
+{
+    return redirect_url;
+}
+
+bool
+NewAppSecCustomResponse::getRedirectAddXEventId() const
+{
+    return redirect_add_x_event_id;
 }
 
 const string &
