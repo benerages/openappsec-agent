@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -63,15 +64,15 @@ public:
     void load(cereal::JSONInputArchive &archive_in);
 
     const std::string getCsrfProtectionMode() const;
-    const std::string & getErrorDisclosureMode() const;
+    const std::string getErrorDisclosureMode() const;
     bool getNonValidHttpMethods() const;
     const std::string getOpenRedirectMode() const;
 
 private:
-    std::string csrf_protection;
-    std::string open_redirect;
-    std::string error_disclosure;
-    bool non_valid_http_methods;
+    std::string csrf_protection = "inactive";
+    std::string open_redirect = "inactive";
+    std::string error_disclosure = "inactive";
+    bool non_valid_http_methods = false;
 };
 
 class AppSecPracticeWebAttacks

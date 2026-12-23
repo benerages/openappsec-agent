@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -750,6 +751,9 @@ void unescapeUnicode(string& text) {
                     else if (isSpecialUnicode(code)) {
                         *result++ = convertSpecialUnicode(code);
                     }
+                    else if (isLatinLetter(code)) {
+                        *result++ = convertLatinLetter(code);
+                    }
 
                     if (pAcc) {
                         pAcc = NULL; // throw away the accumulated source (escaped) sequencec.
@@ -852,6 +856,9 @@ void unescapeUnicode(string& text) {
         }
         else if (isSpecialUnicode(code)) {
             *result++ = convertSpecialUnicode(code);
+        }
+        else if (isLatinLetter(code)) {
+            *result++ = convertLatinLetter(code);
         }
 
         if (pAcc) {

@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -255,6 +256,9 @@ WaapAssetState::WaapAssetState(
                         else if (isSpecialUnicode(acc)) {
                             *result++ = convertSpecialUnicode(acc);
                         }
+                        else if (isLatinLetter(acc)) {
+                            *result++ = convertLatinLetter(acc);
+                        }
                         acc = 0;
                     }
                 }
@@ -405,6 +409,9 @@ WaapAssetState::WaapAssetState(
                         else if (isSpecialUnicode(acc)) {
                             *result++ = convertSpecialUnicode(acc);
                         }
+                        else if (isLatinLetter(acc)) {
+                            *result++ = convertLatinLetter(acc);
+                        }
                         else {
                             *result++ = repl;
                         }
@@ -420,10 +427,14 @@ WaapAssetState::WaapAssetState(
     void
     fixBreakingSpace(std::string &line)
     {
+        unsigned char prev = 0;
         for (char &c : line) {
-            if (c == (char)0xA0) { // "non-breaking space"
+            unsigned char ch = (unsigned char)c;
+            // "non-breaking space", but not the second byte of a Latin letter such as U+00E0 (see isLatinLetter)
+            if (ch == 0xA0 && (prev < 0xC3 || prev > 0xC5)) {
                 c = ' '; // convert to normal space
             }
+            prev = ch;
         }
     }
 

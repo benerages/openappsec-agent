@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -150,19 +151,19 @@ NewAppSecWebAttackProtections::load(cereal::JSONInputArchive &archive_in)
 const string &
 NewAppSecWebAttackProtections::getCsrfProtectionMode(const string &default_mode) const
 {
-    return getModeWithDefault(csrf_protection, default_mode, key_to_practices_val2);
+    return getModeWithDefault(csrf_protection, default_mode, key_to_practices_mode_val);
 }
 
 const string &
 NewAppSecWebAttackProtections::getErrorDisclosureMode(const string &default_mode) const
 {
-    return getModeWithDefault(error_disclosure, default_mode, key_to_practices_val2);
+    return getModeWithDefault(error_disclosure, default_mode, key_to_practices_mode_val);
 }
 
 const string &
 NewAppSecWebAttackProtections::getOpenRedirectMode(const string &default_mode) const
 {
-    return getModeWithDefault(open_redirect, default_mode, key_to_practices_val2);
+    return getModeWithDefault(open_redirect, default_mode, key_to_practices_mode_val);
 }
 
 bool

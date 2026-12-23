@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -93,29 +94,36 @@ void
 AppSecWebAttackProtections::load(cereal::JSONInputArchive &archive_in)
 {
     dbgTrace(D_LOCAL_POLICY) << "Loading AppSec Web Attack Protections";
+    // the custom resource has the keys with "enabled", local_policy.yaml the others
     parseAppsecJSONKey<string>("csrf-enabled", csrf_protection, archive_in, "inactive");
+    parseAppsecJSONKey<string>("csrf-protection", csrf_protection, archive_in, csrf_protection);
     parseAppsecJSONKey<string>("error-disclosure-enabled", error_disclosure, archive_in, "inactive");
+    parseAppsecJSONKey<string>("error-disclosure", error_disclosure, archive_in, error_disclosure);
     parseAppsecJSONKey<string>("open-redirect-enabled", open_redirect, archive_in, "inactive");
+    parseAppsecJSONKey<string>("open-redirect", open_redirect, archive_in, open_redirect);
     parseAppsecJSONKey<bool>("non-valid-http-methods", non_valid_http_methods, archive_in, false);
+}
+
+// These protections know "Prevent" and "Detect"; everything else turns them off
+static string
+getProtectionMode(const string &protection, const string &mode)
+{
+    auto val = key_to_practices_mode_val.find(mode);
+    if (val != key_to_practices_mode_val.end()) return val->second;
+    dbgError(D_LOCAL_POLICY) << "Unknown mode of " << protection << ": " << mode << ". Setting it to inactive";
+    return "Disabled";
 }
 
 const string
 AppSecWebAttackProtections::getCsrfProtectionMode() const
 {
-    if (key_to_practices_val.find(csrf_protection) == key_to_practices_val.end()) {
-        dbgError(D_LOCAL_POLICY)
-            << "Failed to find a value for "
-            << csrf_protection
-            << ". Setting CSRF protection to Inactive";
-        return "Inactive";
-    }
-    return key_to_practices_val.at(csrf_protection);
+    return getProtectionMode("csrf-protection", csrf_protection);
 }
 
-const string &
+const string
 AppSecWebAttackProtections::getErrorDisclosureMode() const
 {
-    return error_disclosure;
+    return getProtectionMode("error-disclosure", error_disclosure);
 }
 
 bool
@@ -127,14 +135,13 @@ AppSecWebAttackProtections::getNonValidHttpMethods() const
 const string
 AppSecWebAttackProtections::getOpenRedirectMode() const
 {
-    if (key_to_practices_val.find(open_redirect) == key_to_practices_val.end()) {
-        dbgError(D_LOCAL_POLICY)
-            << "Failed to find a value for "
-            << open_redirect
-            << ". Setting Open Redirect mode to Inactive";
-        return "Inactive";
-    }
-    return key_to_practices_val.at(open_redirect);
+    return getProtectionMode("open-redirect", open_redirect);
+}
+
+const AppSecWebAttackProtections &
+AppSecPracticeWebAttacks::getprotections() const
+{
+    return protections;
 }
 
 void
@@ -441,9 +448,9 @@ WebAppSection::WebAppSection(
     practice_name(_practice_name),
     context(_context),
     web_attack_mitigation_mode(parsed_appsec_spec.getWebAttacks().getMode(default_mode)),
-    csrf_protection_mode("Disabled"),
-    open_redirect_mode("Disabled"),
-    error_disclosure_mode("Disabled"),
+    csrf_protection_mode(parsed_appsec_spec.getWebAttacks().getprotections().getCsrfProtectionMode()),
+    open_redirect_mode(parsed_appsec_spec.getWebAttacks().getprotections().getOpenRedirectMode()),
+    error_disclosure_mode(parsed_appsec_spec.getWebAttacks().getprotections().getErrorDisclosureMode()),
     schema_validation_mode("Disabled"),
     schema_validation_enforce_level("fullSchema"),
     practice_advanced_config(parsed_appsec_spec),
