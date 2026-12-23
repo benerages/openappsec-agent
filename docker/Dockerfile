@@ -25,8 +25,9 @@ FROM docker.io/library/alpine:${ALPINE}
 ENV OPENAPPSEC_NANO_AGENT=TRUE
 LABEL org.opencontainers.image.source=https://github.com/benerages/openappsec-agent \
       org.opencontainers.image.licenses=Apache-2.0
+# python3 converts local Snort rules (snort_to_ips_local.py)
 RUN apk add --no-cache bash boost brotli busybox ca-certificates coreutils curl icu-libs \
-    libstdc++ libunwind libxml2 pcre2 zlib
+    libstdc++ libunwind libxml2 pcre2 python3 zlib
 COPY --from=build /out/self_managed_openappsec_manifest.json /tmp/
 COPY --from=build /out/install-cp-nano-*.sh /nano-service-installers/
 COPY LICENSE nodes/orchestration/package/Licenses-for-Third-Party-Components.txt /licenses/

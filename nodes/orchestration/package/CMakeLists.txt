@@ -1,3 +1,4 @@
+# Changed in the fork benerages/openappsec-agent: EULA.txt is not installed.
 add_subdirectory(cpnano_debug)
 add_subdirectory(cpnano_json)
 
