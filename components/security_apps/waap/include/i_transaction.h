@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -62,6 +63,7 @@ public:
     virtual bool get_ignoreScore() const = 0;
     virtual void addNote(const std::string &note) = 0;
     virtual bool shouldIgnoreOverride(const Waf2ScanResult &res) = 0;
+    virtual bool isSkippedByOverride(const Waf2ScanResult &res) = 0;
     virtual bool reportScanResult(const Waf2ScanResult &res) = 0;
     virtual const std::string getHost() const = 0;
     virtual Waap::OpenRedirect::State &getOpenRedirectState() = 0;

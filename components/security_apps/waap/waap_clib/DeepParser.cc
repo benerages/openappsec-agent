@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -412,9 +413,13 @@ DeepParser::onKv(const char *k, size_t k_len, const char *v, size_t v_len, int f
     ValueStatsAnalyzer valueStats(cur_val_html_escaped);
     dbgTrace(D_WAAP_DEEP_PARSER) << "ValueStats:\n " << valueStats.textual;
 
-    if (valueStats.canSplitPipe || valueStats.canSplitSemicolon) {
-        std::string key = IndicatorsFiltersManager::generateKey(m_key.first(), m_key.str(), m_pTransaction);
-        if (m_pWaapAssetState->m_filtersMngr != nullptr) {
+    if ((valueStats.canSplitPipe || valueStats.canSplitSemicolon) && m_pWaapAssetState->m_filtersMngr != nullptr) {
+        Waf2ScanResult param;
+        param.location = m_key.first();
+        param.param_name = m_key.str();
+        param.unescaped_line = unescape(cur_val);
+        if (!m_pTransaction->isSkippedByOverride(param)) {
+            std::string key = IndicatorsFiltersManager::generateKey(param.location, param.param_name, m_pTransaction);
             m_pWaapAssetState->m_filtersMngr->pushSample(key, cur_val, m_pTransaction);
         }
     }

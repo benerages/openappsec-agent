@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -121,6 +122,15 @@ const std::string& Waf2Transaction::getSourceIdentifier() const
 const std::string Waf2Transaction::getUri() const
 {
     return m_uriPath;
+}
+std::vector<std::string> Waf2Transaction::getPathsForExceptions() const
+{
+    // m_uriPath is the path without its parameters, and applications differ in what they take for one.
+    std::string first = m_uriPath.substr(0, m_uriPath.find('?'));
+    std::string whole = m_uriStr.substr(0, m_uriStr.find('?'));
+    if (first.empty() || whole.size() <= first.size() || whole[first.size()] != ';') return { first };
+    if (whole.find_first_of("/\\%", first.size()) == std::string::npos) return { first };
+    return { whole, first };
 }
 const std::string Waf2Transaction::getUriStr() const
 {
@@ -631,7 +641,7 @@ const std::string Waf2Transaction::getCurrentWebUserResponse() {
 std::unordered_map<std::string, std::set<std::string>>
 Waf2Transaction::getExceptionsDict(DecisionType practiceType) {
     std::unordered_map<std::string, std::set<std::string>> exceptions_dict;
-    exceptions_dict["url"].insert(m_uriPath);
+    exceptions_dict["url"].insert(getPathsForExceptions().front());
     exceptions_dict["sourceIP"].insert(m_remote_addr);
     exceptions_dict["method"].insert(m_methodStr);
 
@@ -781,6 +791,33 @@ Waf2Transaction::getBehaviors(
     return all_params;
 }
 
+std::set<ParameterBehavior>
+Waf2Transaction::getExceptionBehaviors(
+    DecisionType practiceType,
+    const std::vector<std::string> &exceptions,
+    bool checkResponse)
+{
+    auto exceptions_dict = getExceptionsDict(practiceType);
+    auto behaviors = getBehaviors(exceptions_dict, exceptions, checkResponse);
+    auto paths = getPathsForExceptions();
+    if (paths.size() == 1) return behaviors;
+
+    // What blocks holds if either path matches, anything else only if both do.
+    exceptions_dict["url"] = { paths.back() };
+    auto others = getBehaviors(exceptions_dict, exceptions, checkResponse);
+    std::set<ParameterBehavior> result;
+    auto add = [&result] (const std::set<ParameterBehavior> &from, const std::set<ParameterBehavior> &other) {
+        for (const auto &behavior : from) {
+            bool isBlocking =
+                behavior.getKey() == BehaviorKey::ACTION && behavior.getValue() == BehaviorValue::REJECT;
+            if (isBlocking || other.count(behavior) > 0) result.insert(behavior);
+        }
+    };
+    add(behaviors, others);
+    add(others, behaviors);
+    return result;
+}
+
 
 bool Waf2Transaction::shouldEnforceByPracticeExceptions(DecisionType practiceType)
 {
@@ -795,7 +832,7 @@ bool Waf2Transaction::shouldEnforceByPracticeExceptions(DecisionType practiceTyp
         if (!exceptions.empty()) {
             dbgTrace(D_WAAP_OVERRIDE) << "get behaviors for practice: " << practiceType;
 
-            auto behaviors = getBehaviors(getExceptionsDict(practiceType), exceptions);
+            auto behaviors = getExceptionBehaviors(practiceType, exceptions, false);
             if (behaviors.size() > 0)
             {
                 auto it = m_overrideStateByPractice.find(practiceType);
@@ -873,7 +910,7 @@ Waap::Override::State Waf2Transaction::getOverrideState(IWaapConfig* sitePolicy)
         if (!exceptions.empty()) {
             dbgTrace(D_WAAP_OVERRIDE) << "get behaviors for override state";
             m_responseInspectReasons.setApplyOverride(false);
-            auto behaviors = getBehaviors(getExceptionsDict(AUTONOMOUS_SECURITY_DECISION), exceptions, true);
+            auto behaviors = getExceptionBehaviors(AUTONOMOUS_SECURITY_DECISION, exceptions, true);
             if (behaviors.size() > 0) {
                 dbgTrace(D_WAAP_OVERRIDE) << "set override state by practice found behaviors";
                 setOverrideState(behaviors, m_overrideStateByPractice[AUTONOMOUS_SECURITY_DECISION]);

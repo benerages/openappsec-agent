@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -93,6 +94,8 @@ public:
     const std::string& getRemoteAddr() const;
     virtual const std::string getUri() const;
     const std::string getUriStr() const;
+    // the path that exceptions are matched against; two if it depends on the application where the path ends
+    std::vector<std::string> getPathsForExceptions() const;
     const std::string& getSourceIdentifier() const;
     virtual const std::string getUserAgent() const;
     const std::string getParam() const;
@@ -236,6 +239,8 @@ public:
     // LCOV_EXCL_STOP
     bool reportScanResult(const Waf2ScanResult &res);
     bool shouldIgnoreOverride(const Waf2ScanResult &res);
+    // whether an exception leaves this parameter uninspected; unlike shouldIgnoreOverride, records nothing for the log
+    bool isSkippedByOverride(const Waf2ScanResult &res);
     Waap::OpenRedirect::State &getOpenRedirectState() { return m_openRedirectState; }
     IWaapConfig* getSiteConfig() { return m_siteConfig; }
     void addNote(const std::string &note) { m_notes.push_back(note); }
@@ -250,6 +255,21 @@ public:
     bool wasTemperatureDetected() const;
 
 private:
+    std::unordered_map<std::string, std::set<std::string>> getParamExceptionsDict(
+        const Waf2ScanResult &res,
+        const std::string &path
+    );
+    void updateSkipExceptions();
+    std::set<ParameterBehavior> getExceptionBehaviors(
+        DecisionType practiceType,
+        const std::vector<std::string> &exceptions,
+        bool checkResponse
+    );
+    std::set<ParameterBehavior> getMatchingBehaviors(
+        const Waf2ScanResult &res,
+        const std::string &path,
+        std::set<std::string> &ignored_keywords
+    );
     const Maybe<LogTriggerConf, Config::Errors> getTriggerLog(const std::shared_ptr<Waap::Trigger::Policy>&
         triggerPolicy, DecisionType practiceType) const;
     bool isTriggerReportExists(const std::shared_ptr<Waap::Trigger::Policy> &triggerPolicy);
@@ -322,6 +342,12 @@ private:
 
     // Matched override IDs
     std::set<std::string> m_matchedOverrideIds;
+
+    // Exceptions that can skip a parameter of this request, and what they were picked for
+    std::vector<ParameterException> m_skipExceptions;
+    std::vector<std::string> m_skipExceptionsRequest;
+    const IWaapConfig *m_skipExceptionsConfig = nullptr;
+
     std::set<std::string> m_effectiveOverrideIds;
     std::set<std::string> m_exceptionLearned;
     std::map<std::string, double> m_overrideOriginalMaxScore;

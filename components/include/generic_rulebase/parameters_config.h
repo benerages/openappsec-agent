@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -215,6 +216,9 @@ public:
     std::set<ParameterBehavior>
     getBehaviorForNonKVPairs(
         const std::unordered_map<std::string, std::set<std::string>> &key_value_pairs) const;
+
+    // false if no "ignore" of this exception can match with these values, whatever the missing ones are
+    bool couldIgnore(const std::unordered_map<std::string, std::set<std::string>> &known_values) const;
 
     static bool isGeoLocationExceptionExists() { return is_geo_location_exception_exists; }
     const MatchQuery& getMatch() const { return match; }

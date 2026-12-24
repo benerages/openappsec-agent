@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -309,15 +310,25 @@ public:
     void match(TestFunctor testFunctor, std::vector<Behavior> &matchedBehaviors,
         std::set<std::string> &matchedOverrideIds) const
     {
-        if (m_match.match(testFunctor)) {
-            // extend matchedBehaviors list with all behaviors on this rule
+        bool isMatched = m_match.match(testFunctor);
+        bool isOtherMatched = testFunctor.useOtherPath() ? m_match.match(testFunctor) : isMatched;
+
+        // What blocks holds if either path matches, anything else only if both do.
+        std::vector<Behavior> behaviors;
+        for (const Behavior &behavior : m_behaviors) {
+            bool isBlocking = behavior.getAction() == "reject";
+            if (isBlocking ? isMatched || isOtherMatched : isMatched && isOtherMatched) behaviors.push_back(behavior);
+        }
+
+        if (!behaviors.empty()) {
+            // extend matchedBehaviors list with the behaviors on this rule
             std::string overrideId = getId();
             dbgTrace(D_WAAP_OVERRIDE) << "Override rule matched id: " << overrideId <<
-                ". Adding " << m_behaviors.size() << " new behaviors:";
+                ". Adding " << behaviors.size() << " new behaviors:";
             if (!overrideId.empty()) {
                 matchedOverrideIds.insert(overrideId);
             }
-            for (const Behavior &behavior : m_behaviors) {
+            for (const Behavior &behavior : behaviors) {
                 dbgTrace(D_WAAP_OVERRIDE) << "Behavior: action='" << behavior.getAction() << "', log='" <<
                     behavior.getLog() << "', sourceIdentifier='" << behavior.getSourceIdentifier() << "'";
                 matchedBehaviors.push_back(behavior);
