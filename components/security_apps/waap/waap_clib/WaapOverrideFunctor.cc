@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -28,8 +29,17 @@ USE_DEBUG_FLAG(D_WAAP_OVERRIDE);
 #define W2T_REGX_MATCH(FIELD_GETTER) \
     REGX_MATCH(waf2Transaction.FIELD_GETTER())
 
-WaapOverrideFunctor::WaapOverrideFunctor(Waf2Transaction& waf2Transaction) :waf2Transaction(waf2Transaction)
+WaapOverrideFunctor::WaapOverrideFunctor(Waf2Transaction& waf2Transaction) :
+    waf2Transaction(waf2Transaction),
+    paths(waf2Transaction.getPathsForExceptions())
 {
+}
+
+bool WaapOverrideFunctor::useOtherPath()
+{
+    if (paths.size() < 2) return false;
+    paths.erase(paths.begin());
+    return true;
 }
 
 bool WaapOverrideFunctor::operator()(const std::string& tag, const std::vector<Waap::Util::CIDRData> &values) {
@@ -88,8 +98,9 @@ bool WaapOverrideFunctor::operator()(
             return false;
         }
         else if (tagLower == "url") {
+            const std::string &uri = paths.front();
             for (const auto &rx : rxes) {
-                if (W2T_REGX_MATCH(getUri)) return true;
+                if (REGX_MATCH(uri)) return true;
             }
             return false;
         }

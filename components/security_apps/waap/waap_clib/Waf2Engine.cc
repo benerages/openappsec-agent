@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -568,6 +569,7 @@ void Waf2Transaction::start() {
     m_cookieStr.clear();
     m_notes.clear();
     m_source_identifier.clear();
+    m_skipExceptionsConfig = nullptr;
     // TODO:: remove this! refactor extraction of kv_pairs!
     m_deepParser.clear();
     hdrs_map.clear();
@@ -2362,22 +2364,14 @@ Waf2Transaction::reportScanResult(const Waf2ScanResult &res) {
     return false;
 }
 
-bool
-Waf2Transaction::shouldIgnoreOverride(const Waf2ScanResult &res) {
-
-    dbgTrace(D_WAAP_OVERRIDE) << "matching exceptions for should ignore";
-
+std::unordered_map<std::string, std::set<std::string>>
+Waf2Transaction::getParamExceptionsDict(const Waf2ScanResult &res, const std::string &path)
+{
     std::unordered_map<std::string, std::set<std::string>> exceptions_dict;
-    std::set<ParameterBehavior> behaviors;
-    std::set<std::string> &ignored_keywords = getAssetState()->m_filtersMngr->getMatchedOverrideKeywords();
 
     // collect param name
     exceptions_dict["paramName"].insert(res.param_name);
     exceptions_dict["paramName"].insert(IndicatorsFiltersManager::generateKey(res.location, res.param_name, this));
-
-    std::set<std::string> param_name_set;
-    param_name_set.insert(res.param_name);
-    param_name_set.insert(IndicatorsFiltersManager::generateKey(res.location, res.param_name, this));
 
     // collect param value
     exceptions_dict["paramValue"].insert(res.unescaped_line);
@@ -2385,14 +2379,10 @@ Waf2Transaction::shouldIgnoreOverride(const Waf2ScanResult &res) {
     // collect param location
     exceptions_dict["paramLocation"].insert(res.location);
 
-    ScopedContext ctx;
-    ctx.registerValue<std::string>("paramValue", res.unescaped_line);
-    ctx.registerValue<std::set<std::string>>("paramName", param_name_set);
-
     // collect sourceip, sourceIdentifier, url
     exceptions_dict["sourceIP"].insert(m_remote_addr);
     exceptions_dict["sourceIdentifier"].insert(m_source_identifier);
-    exceptions_dict["url"].insert(m_uriPath);
+    exceptions_dict["url"].insert(path);
     exceptions_dict["hostName"].insert(m_hostStr);
     exceptions_dict["method"].insert(m_methodStr);
 
@@ -2402,6 +2392,21 @@ Waf2Transaction::shouldIgnoreOverride(const Waf2ScanResult &res) {
     for (auto &it : res.found_patterns) {
         exceptions_dict["indicator"].insert(it.first);
     }
+    return exceptions_dict;
+}
+
+std::set<ParameterBehavior>
+Waf2Transaction::getMatchingBehaviors(
+    const Waf2ScanResult &res,
+    const std::string &path,
+    std::set<std::string> &ignored_keywords)
+{
+    std::unordered_map<std::string, std::set<std::string>> exceptions_dict = getParamExceptionsDict(res, path);
+    std::set<ParameterBehavior> behaviors;
+
+    ScopedContext ctx;
+    ctx.registerValue<std::string>("paramValue", res.unescaped_line);
+    ctx.registerValue<std::set<std::string>>("paramName", exceptions_dict["paramName"]);
 
     bool isConfigExist = false;
     if (m_siteConfig &&
@@ -2441,13 +2446,92 @@ Waf2Transaction::shouldIgnoreOverride(const Waf2ScanResult &res) {
         auto exceptions = getConfigurationWithCache<ParameterException>("rulebase", "exception");
         if (!exceptions.ok()) {
             dbgTrace(D_WAAP_OVERRIDE) << "matching exceptions error: " << exceptions.getErr();
-            return false;
+            return behaviors;
         }
         // calling behavior and check if there is a behavior that match to this specific param name.
         behaviors = exceptions.unpack().getBehavior(exceptions_dict, ignored_keywords);
     }
     dbgTrace(D_WAAP_OVERRIDE) << "got "<< behaviors.size() << " behaviors and " <<
         ignored_keywords.size() << " ignored keywords";
+    return behaviors;
+}
+
+void
+Waf2Transaction::updateSkipExceptions()
+{
+    // This is asked for every parameter, but most requests have nothing to do with any exception that skips: sort those
+    // out once, by what is the same for the whole request.
+    std::vector<std::string> request = { getPathsForExceptions().front(), m_hostStr, m_methodStr, m_remote_addr };
+    if (m_skipExceptionsConfig == m_siteConfig && m_skipExceptionsRequest == request) return;
+
+    m_skipExceptionsConfig = m_siteConfig;
+    m_skipExceptionsRequest = request;
+    m_skipExceptions.clear();
+
+    const std::unordered_map<std::string, std::set<std::string>> known_values = {
+        {"url", {request[0]}},
+        {"hostName", {request[1]}},
+        {"method", {request[2]}},
+        {"sourceIP", {request[3]}}
+    };
+    auto add = [&] (const ParameterException &exception) {
+        if (exception.couldIgnore(known_values)) m_skipExceptions.push_back(exception);
+    };
+
+    // the same exceptions as in getMatchingBehaviors: those of the practice or, without any, those of the rule
+    std::vector<std::string> site_exceptions;
+    std::shared_ptr<Waap::Override::Policy> overridePolicy = m_siteConfig->get_OverridePolicy();
+    if (overridePolicy) {
+        site_exceptions = overridePolicy->getExceptionsByPractice()
+                .getExceptionsOfPractice(AUTONOMOUS_SECURITY_DECISION);
+    }
+    if (site_exceptions.empty()) {
+        auto exceptions = getConfigurationWithCache<ParameterException>("rulebase", "exception");
+        if (exceptions.ok()) add(exceptions.unpack());
+        return;
+    }
+    I_GenericRulebase *i_rulebase = Singleton::Consume<I_GenericRulebase>::by<Waf2Transaction>();
+    for (const auto &id : site_exceptions) {
+        add(i_rulebase->getParameterException(id));
+    }
+}
+
+bool
+Waf2Transaction::isSkippedByOverride(const Waf2ScanResult &res)
+{
+    if (m_siteConfig == nullptr) return false;
+    updateSkipExceptions();
+    if (m_skipExceptions.empty()) return false;
+
+    for (const std::string &path : getPathsForExceptions()) {
+        auto exceptions_dict = getParamExceptionsDict(res, path);
+        auto skips = [&exceptions_dict] (const ParameterException &exception) {
+            return exception.getBehavior(exceptions_dict).count(action_ignore) > 0;
+        };
+        if (std::none_of(m_skipExceptions.begin(), m_skipExceptions.end(), skips)) return false;
+    }
+    return true;
+}
+
+bool
+Waf2Transaction::shouldIgnoreOverride(const Waf2ScanResult &res) {
+
+    dbgTrace(D_WAAP_OVERRIDE) << "matching exceptions for should ignore";
+
+    std::set<std::string> &ignored_keywords = getAssetState()->m_filtersMngr->getMatchedOverrideKeywords();
+    auto paths = getPathsForExceptions();
+    std::set<ParameterBehavior> behaviors = getMatchingBehaviors(res, paths.front(), ignored_keywords);
+    if (paths.size() > 1) {
+        // this only allows, so both paths have to match
+        std::set<std::string> other_keywords;
+        std::set<ParameterBehavior> others = getMatchingBehaviors(res, paths.back(), other_keywords);
+        for (auto it = behaviors.begin(); it != behaviors.end();) {
+            it = others.count(*it) > 0 ? std::next(it) : behaviors.erase(it);
+        }
+        for (auto it = ignored_keywords.begin(); it != ignored_keywords.end();) {
+            it = other_keywords.count(*it) > 0 ? std::next(it) : ignored_keywords.erase(it);
+        }
+    }
 
     for (const auto &behavior : behaviors) {
         dbgTrace(D_WAAP_OVERRIDE) << "got behavior: " << behavior.getId();

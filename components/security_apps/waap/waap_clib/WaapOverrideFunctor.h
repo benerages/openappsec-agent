@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,6 +13,9 @@
 // limitations under the License.
 
 #pragma once
+
+#include <string>
+#include <vector>
 
 namespace Waap {
     namespace Util {
@@ -34,6 +38,10 @@ public:
         const std::set<std::shared_ptr<boost::regex>, Waap::Util::RegexComparator> &rxes
     );
 
+    // go on with the other path the request may stand for, if any: see Waf2Transaction::getPathsForExceptions
+    bool useOtherPath();
+
 private:
     Waf2Transaction &waf2Transaction;
+    std::vector<std::string> paths;
 };

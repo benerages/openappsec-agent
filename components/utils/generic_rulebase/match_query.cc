@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,6 +13,8 @@
 // limitations under the License.
 
 #include "generic_rulebase/match_query.h"
+
+#include <algorithm>
 
 #include "cereal/types/set.hpp"
 
@@ -324,6 +327,21 @@ MatchQuery::matchAttributes(
         bool skip_irrelevant_key) const
 {
     return getMatch(key_value_pairs, skip_irrelevant_key).is_match;
+}
+
+bool
+MatchQuery::couldMatch(const unordered_map<string, set<string>> &known_values) const
+{
+    if (type == MatchType::Condition) {
+        auto known = known_values.find(key);
+        if (known == known_values.end()) return true;
+        set<string> keywords;
+        return matchAttributes(known->second, keywords);
+    }
+    auto could_match = [&] (const MatchQuery &item) { return item.couldMatch(known_values); };
+    if (operator_type == Operators::And) return all_of(items.begin(), items.end(), could_match);
+    if (operator_type == Operators::Or) return any_of(items.begin(), items.end(), could_match);
+    return true;
 }
 
 bool

@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -43,7 +44,8 @@ namespace Waap {
 
         static const std::string xmlEntityAttributeId;
     private:
-        double getScoreData(Waf2ScanResult& res, const std::string &poolName, bool applyLearning = true);
+        double getScoreData(Waf2ScanResult& res, const std::string &poolName, bool applyLearning = true,
+            bool registerForLearning = true);
         double getScoreFromPool(
             Waf2ScanResult &res, const std::vector<std::string> &newKeywords, const std::string &poolName
         );

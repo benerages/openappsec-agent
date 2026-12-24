@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -200,6 +201,16 @@ ParameterException::getBehaviorForNonKVPairs(
     }
 
     return matched_behaviors;
+}
+
+bool
+ParameterException::couldIgnore(const unordered_map<string, set<string>> &known_values) const
+{
+    if (match_queries.empty()) return behavior == action_ignore && match.couldMatch(known_values);
+    for (const MatchBehaviorPair &match_query : match_queries) {
+        if (match_query.behavior == action_ignore && match_query.match.couldMatch(known_values)) return true;
+    }
+    return false;
 }
 
 static bool

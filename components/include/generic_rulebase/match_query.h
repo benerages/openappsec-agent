@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -74,6 +75,8 @@ public:
     bool matchAttributes(
         const std::unordered_map<std::string, std::set<std::string>> &key_value_pairs,
         bool skip_irrelevant_key = false) const;
+    // false if the query cannot match with these values, whatever the keys that are missing in them have
+    bool couldMatch(const std::unordered_map<std::string, std::set<std::string>> &known_values) const;
     bool matchException(const std::string &behaviorKey, const std::string &behaviorValue) const;
     bool isKeyTypeIp() const;
     bool isKeyTypePort() const;
@@ -98,11 +101,11 @@ private:
     bool isRegEx() const;
     void sortAndMergeIpRangesValues();
 
-    MatchType type;
-    Operators operator_type;
-    Conditions condition_type;
+    MatchType type = MatchType::Operator;
+    Operators operator_type = Operators::None;
+    Conditions condition_type = Conditions::None;
     std::string key;
-    StaticKeys key_type;
+    StaticKeys key_type = StaticKeys::NotStatic;
     bool is_specific_label;
     std::string first_value;
     std::set<std::string> value;
