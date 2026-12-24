@@ -880,7 +880,8 @@ inline size_t countSubstrings(const std::string &str, const std::string &subStr)
 // Test whether text starts one of the known HTML tag names
 bool startsWithHtmlTagName(const char *text);
 
-// Normalizing URL means replacing any pure-numeric  URL parts with the word "_num"
+// Normalizing URL means replacing any URL parts that are a number, an ID in hex digits or a UUID with the word
+// "_num". Otherwise the learning starts again with every ID.
 // The parameters part of the given uri is also stripped (the '?' character and anything after it).
 std::string normalize_uri(const std::string &uri);
 
