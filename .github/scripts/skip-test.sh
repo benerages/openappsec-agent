@@ -33,7 +33,7 @@ exceptions:
     action: skip
     hostName: ['^a\.example\.com$']
     paramName: ['^content$']
-    url: ['^(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*(?://|;|\\|%2[eEfF]|%5[cC]|%25|%3[bBfF]|%0))/[^/]+/[^/]+/_edit/.+$']
+    url: ['^(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*(?://|[;#\\]|%2[eEfF35]|%5[cC]|%3[bBfF]|%0))/[^/]+/[^/]+/_edit/.+$']
   - {name: whole, action: skip, url: [/whole]}
   - {name: word, action: skip, url: [/word], paramValue: ['.*harmless.*']}
   - {name: address, action: accept, sourceIp: [203.0.113.9]}
