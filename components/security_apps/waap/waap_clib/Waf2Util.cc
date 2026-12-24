@@ -574,47 +574,38 @@ bool startsWithHtmlTagName(const char* text) {
     return false;
 }
 
+// A number, or an ID in hex digits, also as a UUID. An ID has a decimal digit, which words such as "facade" do not.
+static bool
+isNumberOrHexId(string::const_iterator begin, string::const_iterator end)
+{
+    size_t digits = 0;
+    size_t hexDigits = 0;
+    for (string::const_iterator it = begin; it != end; ++it) {
+        if (isdigit(*it)) digits++;
+        if (isHexDigit(*it)) hexDigits++;
+        else if (*it != '-') return false;
+    }
+    if (digits == 0) return false;
+    return digits == static_cast<size_t>(end - begin) || hexDigits >= MIN_HEX_LENGTH;
+}
+
 string normalize_uri(const string& uri) {
     string result;
+    string::const_iterator end = find(uri.begin(), uri.end(), '?');
     string::const_iterator mark = uri.begin();
-    bool isNumeric = false;
 
-    string::const_iterator it = uri.begin();
-    for (; it != uri.end() && *it != '?'; ++it) {
-        if (*it == '/') {
-            if (mark != it) {
-                if (isNumeric) {
-                    result += "_num";
-                }
-                else {
-                    result.append(mark, it);
-                }
-            }
-
-            result += "/";
-            mark = it + 1;
-            isNumeric = true;
-            continue;
-        }
-
-        // reset isNumeric flag on first non-digit character in the path element string
-        if (!isdigit(*it)) {
-            isNumeric = false;
-        }
-    }
-
-    // At this point, "it" points to where scanning stopped (can be end of uri string or the '?' character)
-    // Append the rest of the string (or "_num" if last uri part was all numeric) - to the output.
-    if (mark != it) {
-        if (isNumeric) {
+    while (true) {
+        string::const_iterator slash = find(mark, end, '/');
+        if (isNumberOrHexId(mark, slash)) {
             result += "_num";
         }
         else {
-            result.append(mark, it);
+            result.append(mark, slash);
         }
+        if (slash == end) return result;
+        result += "/";
+        mark = slash + 1;
     }
-
-    return result;
 }
 
 string
