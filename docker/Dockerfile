@@ -32,5 +32,8 @@ COPY --from=build /out/self_managed_openappsec_manifest.json /tmp/
 COPY --from=build /out/install-cp-nano-*.sh /nano-service-installers/
 COPY LICENSE nodes/orchestration/package/Licenses-for-Third-Party-Components.txt /licenses/
 COPY --from=build /out/entry.sh /entry.sh
+# an ARG of the stage above is not known here
+ARG AGENT_VERSION=dev
+LABEL org.opencontainers.image.version=${AGENT_VERSION}
 RUN chmod +x /entry.sh /nano-service-installers/*.sh && ln -s entry.sh /cp-nano-agent
 CMD ["/cp-nano-agent"]

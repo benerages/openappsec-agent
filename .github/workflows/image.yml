@@ -30,6 +30,9 @@ jobs:
         run: |
           docker build -f docker/Dockerfile --build-arg "AGENT_VERSION=$VERSION" --target build -t build .
           docker build -f docker/Dockerfile --build-arg "AGENT_VERSION=$VERSION" -t image .
+          # openappsec-ui reads it
+          label=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' image)
+          [ "$label" = "$VERSION" ] || { echo "the image says it is version '$label'"; exit 1; }
       # not during docker build: rest_server_ut needs a normal network
       # Time limit and repetition: connection_comp_ut sometimes waits forever for a connection.
       - name: Unit tests
