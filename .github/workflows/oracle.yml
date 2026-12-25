@@ -1,7 +1,7 @@
 name: Oracle
 
-# Builds request_oracle, a tool for tests that prints what the engine finds in single values, on both architectures and
-# compares their answers to artificial inputs. The answers stay as artifacts of the run.
+# Builds request_oracle, a tool for tests that prints what the engine finds in values and whole requests, on both
+# architectures and compares their answers to artificial values. The answers stay as artifacts of the run.
 on:
   push:
     branches: [request-oracle]
@@ -52,7 +52,7 @@ jobs:
             make -j"$(nproc)" request_oracle
           '
       - name: Tests
-        run: docker exec build ctest -R request_oracle_ut --output-on-failure --timeout 600
+        run: docker exec build ctest --no-tests=error -R request_oracle_ut --output-on-failure --timeout 600
       - name: Answers to artificial inputs
         run: |
           docker exec build sh -ec '

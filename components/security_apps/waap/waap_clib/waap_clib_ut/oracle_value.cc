@@ -81,16 +81,11 @@ public:
     string
     answer() const override
     {
-        string patterns;
-        for (const auto &pattern : result.found_patterns) {
-            if (!patterns.empty()) patterns += ',';
-            patterns += jsonText(pattern.first) + ":" + jsonSortedBytesList(pattern.second);
-        }
         return
             ",\"suspicious\":" + jsonFlag(is_suspicious) +
             ",\"keywords\":" + jsonSortedBytesList(result.keyword_matches) +
             ",\"regexes\":" + jsonSortedBytesList(result.regex_matches) +
-            ",\"patterns\":{" + patterns + "}" +
+            ",\"patterns\":" + jsonPatterns(result.found_patterns) +
             ",\"unescaped\":" + jsonBytes(result.unescaped_line) +
             ",\"regex_errors\":" + to_string(errors);
     }

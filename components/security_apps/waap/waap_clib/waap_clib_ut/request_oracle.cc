@@ -1,21 +1,35 @@
-// Prints what the engine finds in single values, to compare another implementation with it. Only for tests.
+// Prints what the engine finds in requests and in single values, to compare another implementation with it. Only for
+// tests.
 //
-// request_oracle --data DIR --mode MODE < cases.jsonl > answers.jsonl
+// request_oracle --data DIR [--mode MODE] < cases.jsonl > answers.jsonl
 //
 // --data DIR             folder with waap.data, it is only read
-// --mode MODE            decoder, apply or function. The formats are described in oracle_decoder.cc and oracle_value.cc
+// --mode MODE            request (default), decoder, apply or function. The formats are described in oracle_request.cc,
+//                        oracle_decoder.cc and oracle_value.cc
 // --isolate fork|reuse   fork (default): a new process for each line. reuse: one process for all lines, a new one only
 //                        after a line that ended it. Both give the same answers
 // --timeout SECONDS      limit for one line, 10 by default
 // --calls                mode decoder: print each call of the receiver, too
 // --bench N              run all lines N times in one process and print only the CPU time per line and the memory
+// --shard K/N            only the lines K, K + N, K + 2N and so on, the first line is 0
 // --test-abort ID        for the tests: the process ends itself at this line
 // --test-hang ID         for the tests: the process does not finish this line
 //
-// The first line of the output describes the tool and its data. Then follows one line for each line of the input, in
-// the same order. If a line ends the process, takes too long or throws an exception, its answer is
-// {"id":1,"error":"..."}.
+// Only for the mode "request":
+//
+// --state fresh|DIR      fresh (default): the agent has learned nothing. DIR: a folder with learned data, see
+//                        oracle_state.cc. It is only read
+// --policy FILE          see oracle_state.cc. By default there are no exceptions
+// --sequence             the state goes on from one request to the next, as in the agent. One process, no shards
+// --detail full|short    full by default, see oracle_request.cc
+//
+// Without --sequence each request has the state from the start of the run: the lines before it change nothing.
+//
+// The first line of the output describes the tool and its data. "policy" and "state" are the SHA-256 of what was given.
+// Then follows one line for each line of the input, in the same order. If a line ends the process, takes too long or
+// throws an exception, its answer is {"id":1,"error":"..."}. In a sequence the state is lost then, so the run ends.
 // An answer with "other_regex_errors" is not reliable: that many searches ended with an error, not with a result.
+// "header_errors" counts them for the check whether a header has its usual format. The engine then scans the header.
 //
 // Exit codes: 0 all lines have an answer. 1 wrong options or a line that does not have the format, the output then ends
 // before this line. 2 the self-test did not reach every hook.
@@ -59,6 +73,7 @@
 #include "i_time_get.h"
 #include "oracle_case.h"
 #include "oracle_hooks.h"
+#include "oracle_state.h"
 
 using namespace std;
 using namespace Oracle;
@@ -190,37 +205,6 @@ struct Surroundings
     DeepAnalyzer analyzer;
 };
 
-// A folder of its own for waap.data. The engine also reads and deletes files with learned data next to it.
-class PrivateFolder
-{
-public:
-    explicit PrivateFolder(const string &data)
-    {
-        char name[] = "/tmp/request_oracle.XXXXXX";
-        if (mkdtemp(name) == nullptr) throw runtime_error("cannot make a folder in /tmp");
-        folder = name;
-        ofstream file(path(), ios::binary);
-        if (!file.write(data.data(), data.size()).flush()) {
-            remove();
-            throw runtime_error("cannot write to /tmp");
-        }
-    }
-
-    ~PrivateFolder() { remove(); }
-
-    string path() const { return folder + "/waap.data"; }
-
-private:
-    void
-    remove()
-    {
-        unlink(path().c_str());
-        rmdir(folder.c_str());
-    }
-
-    string folder;
-};
-
 struct Options
 {
     string data;
@@ -229,6 +213,12 @@ struct Options
     int timeout = 10;
     bool calls = false;
     uint64_t bench = 0;
+    uint64_t shard = 0;
+    uint64_t shards = 1;
+    string state = "fresh";
+    string policy;
+    bool is_sequence = false;
+    string detail = "full";
     bool has_test_abort = false;
     uint64_t test_abort = 0;
     bool has_test_hang = false;
@@ -244,14 +234,31 @@ parseNumber(const string &option, const string &text)
     return stoull(text);
 }
 
+static void
+parseShard(const string &value, Options &options)
+{
+    size_t slash = value.find('/');
+    if (slash == string::npos) throw runtime_error("--shard needs K/N");
+    options.shard = parseNumber("--shard", value.substr(0, slash));
+    options.shards = parseNumber("--shard", value.substr(slash + 1));
+    if (options.shard >= options.shards) throw runtime_error("--shard needs K below N");
+}
+
 static Options
 parseOptions(int argc, char **argv)
 {
     Options options;
+    string only_request; // an option that only the mode "request" has
+    bool has_isolate = false;
     for (int i = 1; i < argc; i++) {
         const string option = argv[i];
         if (option == "--calls") {
             options.calls = true;
+            continue;
+        }
+        if (option == "--sequence") {
+            options.is_sequence = true;
+            only_request = option;
             continue;
         }
         if (i + 1 == argc) throw runtime_error("unknown option or no value: " + option);
@@ -262,6 +269,18 @@ parseOptions(int argc, char **argv)
             options.mode = value;
         } else if (option == "--isolate") {
             options.isolate = value;
+            has_isolate = true;
+        } else if (option == "--shard") {
+            parseShard(value, options);
+        } else if (option == "--state") {
+            options.state = value;
+            only_request = option;
+        } else if (option == "--policy") {
+            options.policy = value;
+            only_request = option;
+        } else if (option == "--detail") {
+            options.detail = value;
+            only_request = option;
         } else if (option == "--timeout") {
             const uint64_t timeout = parseNumber(option, value);
             if (timeout < 1 || timeout > 3600) throw runtime_error("--timeout is 1 to 3600");
@@ -280,10 +299,23 @@ parseOptions(int argc, char **argv)
         }
     }
     if (options.data.empty()) throw runtime_error("--data is missing");
-    if (options.mode != "decoder" && options.mode != "apply" && options.mode != "function") {
-        throw runtime_error("--mode is decoder, apply or function");
+    if (
+        options.mode != "request" && options.mode != "decoder" && options.mode != "apply" &&
+        options.mode != "function"
+    ) {
+        throw runtime_error("--mode is request, decoder, apply or function");
     }
     if (options.isolate != "fork" && options.isolate != "reuse") throw runtime_error("--isolate is fork or reuse");
+    if (options.detail != "full" && options.detail != "short") throw runtime_error("--detail is full or short");
+    if (options.mode != "request" && !only_request.empty()) {
+        throw runtime_error(only_request + " is only for --mode request");
+    }
+    if (options.is_sequence) {
+        if (has_isolate || options.shards > 1) {
+            throw runtime_error("--sequence is one process: no --isolate and no --shard");
+        }
+        options.isolate = "sequence";
+    }
     return options;
 }
 
@@ -296,8 +328,8 @@ readFile(const string &path)
     return content;
 }
 
-static string
-sha256(const string &data)
+string
+Oracle::sha256(const string &data)
 {
     unsigned char hash[SHA256_DIGEST_LENGTH];
     SHA256(reinterpret_cast<const unsigned char *>(data.data()), data.size(), hash);
@@ -311,7 +343,7 @@ sha256(const string &data)
 }
 
 static string
-headerLine(const Options &options, const string &data)
+headerLine(const Options &options, const string &data, const string &state, const string &policy)
 {
     char pcre2[64] = "";
     pcre2_config_8(PCRE2_CONFIG_VERSION, pcre2);
@@ -327,7 +359,9 @@ headerLine(const Options &options, const string &data)
         ",\"arch\":" + jsonText(arch) +
         ",\"pcre2\":" + jsonText(pcre2) +
         ",\"waap_data\":" + jsonText(sha256(data)) +
-        ",\"state\":\"fresh\",\"isolate\":" + jsonText(options.isolate) +
+        ",\"state\":" + jsonText(state.empty() ? "fresh" : sha256(state)) +
+        (options.policy.empty() ? "" : ",\"policy\":" + jsonText(sha256(policy))) +
+        ",\"isolate\":" + jsonText(options.isolate) +
         ",\"char_signed\":" + jsonFlag(char(-1) < 0) + "}\n";
 }
 
@@ -351,24 +385,10 @@ public:
     int notes = 0;
 };
 
-static void
-configure()
-{
-    stringstream rule(
-        R"({"webAttackMitigation": true, "webAttackMitigationAction": "Low", "practiceId": "1",)"
-        R"( "practiceName": "practice", "assetId": "", "assetName": "asset", "ruleId": "1", "ruleName": "rule",)"
-        R"( "applicationUrls": ""})"
-    );
-    cereal::JSONInputArchive archive(rule);
-    WaapConfigApplication site;
-    site.load(archive);
-    setConfiguration(site, "WAAP", "WebApplicationSecurity");
-}
-
 static bool
 selfTest(const shared_ptr<WaapAssetState> &state)
 {
-    configure();
+    setPolicy("{}", false);
     CountingRecorder recorder;
     regex_errors = RegexErrors();
     setRecorder(&recorder);
@@ -417,16 +437,27 @@ selfTest(const shared_ptr<WaapAssetState> &state)
     return is_complete;
 }
 
-// In a process of its own, so that nothing of it stays.
+// Without caches, so that each value is computed.
+static shared_ptr<WaapAssetState>
+makeState(const Engine &engine, const DataFolder &folder)
+{
+    return make_shared<WaapAssetState>(engine.signatures, folder.path(), nullptr, 0, 0, 0);
+}
+
+// In a process of its own, so that nothing of it stays. It must run before the policy is set: an exception of the
+// policy can match the request of the test.
 static bool
-runSelfTest(const shared_ptr<WaapAssetState> &state)
+runSelfTest(const Engine &engine, const DataFolder &folder)
 {
     pid_t child = fork();
     if (child < 0) throw runtime_error("cannot start a process");
     if (child == 0) {
         alarm(60);
         bool is_complete = false;
+        // Lives until the process ends: it can delete files when it ends.
+        shared_ptr<WaapAssetState> state;
         try {
+            state = makeState(engine, folder);
             is_complete = selfTest(state);
         } catch (const exception &e) {
             complain(string("self-test: ") + e.what());
@@ -455,7 +486,9 @@ readLine(const string &text, const Options &options, const Engine &engine)
 
     Line line;
     line.id = fields.number("id");
-    if (options.mode == "decoder") {
+    if (options.mode == "request") {
+        line.content = readRequest(fields, engine);
+    } else if (options.mode == "decoder") {
         line.content = readDecoder(fields, options.calls);
     } else if (options.mode == "apply") {
         line.content = readApply(fields, engine);
@@ -469,11 +502,14 @@ readLine(const string &text, const Options &options, const Engine &engine)
 static string
 answerLine(const Line &line)
 {
-    uint64_t errors_before = regex_errors.other;
+    line.content->prepare();
+    const RegexErrors before = regex_errors;
     line.content->run();
-    uint64_t errors = regex_errors.other - errors_before;
+    const uint64_t header_errors = regex_errors.clean_header - before.clean_header;
+    const uint64_t other_errors = regex_errors.other - before.other;
     string result = "{\"id\":" + to_string(line.id) + line.content->answer();
-    if (errors > 0) result += ",\"other_regex_errors\":" + to_string(errors);
+    if (header_errors > 0) result += ",\"header_errors\":" + to_string(header_errors);
+    if (other_errors > 0) result += ",\"other_regex_errors\":" + to_string(other_errors);
     return result + "}\n";
 }
 
@@ -494,8 +530,8 @@ public:
     Worker(const Options &_options, const Engine &_engine) : options(_options), engine(_engine) {}
     ~Worker() { stop(); }
 
-    // Throws if the line does not have the format.
-    string
+    // Throws if the line does not have the format. The second value is false if there is only an error.
+    pair<string, bool>
     answer(const string &text)
     {
         if (child < 0) start();
@@ -513,7 +549,7 @@ public:
                 const string error = received == Received::TIMEOUT ? "timeout" : "";
                 const string end = stop();
                 if (!has_id) throw runtime_error("the process ended while it read the line: " + end);
-                return errorLine(id, error.empty() ? end : error);
+                return {errorLine(id, error.empty() ? end : error), false};
             }
             if (kind == 'I') {
                 memcpy(&id, content.data(), sizeof(id));
@@ -523,7 +559,8 @@ public:
             } else {
                 // After an exception the engine may not be as before.
                 if (kind == 'X' || options.isolate == "fork") stop();
-                return kind == 'X' ? errorLine(id, "exception: " + content) : content;
+                if (kind == 'X') return {errorLine(id, "exception: " + content), false};
+                return {content, true};
             }
         }
     }
@@ -661,19 +698,27 @@ public:
     InputError(size_t number, const string &why) : runtime_error("line " + to_string(number) + ": " + why) {}
 };
 
+static bool
+isOfShard(size_t number, const Options &options)
+{
+    return (number - 1) % options.shards == options.shard;
+}
+
 static void
 answerAll(const Options &options, const Engine &engine)
 {
     Worker worker(options, engine);
     string text;
     for (size_t number = 1; getline(cin, text); number++) {
-        string answer;
+        if (!isOfShard(number, options)) continue;
+        pair<string, bool> answer;
         try {
             answer = worker.answer(text);
         } catch (const exception &e) {
             throw InputError(number, e.what());
         }
-        print(answer_file, answer);
+        print(answer_file, answer.first);
+        if (!answer.second && options.is_sequence) throw InputError(number, "the sequence ends, its state is lost");
     }
 }
 
@@ -690,11 +735,12 @@ bench(const Options &options, const Engine &engine)
 {
     vector<Line> lines;
     string text;
-    while (getline(cin, text)) {
+    for (size_t number = 1; getline(cin, text); number++) {
+        if (!isOfShard(number, options)) continue;
         try {
             lines.push_back(readLine(text, options, engine));
         } catch (const exception &e) {
-            throw InputError(lines.size() + 1, e.what());
+            throw InputError(number, e.what());
         }
     }
     if (lines.empty()) throw runtime_error("there are no lines to measure");
@@ -704,6 +750,7 @@ bench(const Options &options, const Engine &engine)
     double sum = 0;
     for (uint64_t pass = 0; pass < options.bench; pass++) {
         for (const Line &line : lines) {
+            line.content->prepare();
             double start = cpuMicroseconds();
             line.content->run();
             double time = cpuMicroseconds() - start;
@@ -723,31 +770,62 @@ bench(const Options &options, const Engine &engine)
     );
 }
 
+// A state for the mode "request". The one of the other modes never changes.
+static shared_ptr<States>
+makeStates(
+    const Options &options,
+    const Policy &policy,
+    const Engine &engine,
+    const DataFolder &folder,
+    DeepAnalyzer &analyzer)
+{
+    States::Reset reset = States::Reset::IF_NEEDED;
+    // The keywords that an exception ignores belong to the state.
+    if (policy.has_exceptions) reset = States::Reset::ALWAYS;
+    if (options.is_sequence) reset = States::Reset::NEVER;
+    return make_shared<States>(engine.signatures, folder, analyzer, reset);
+}
+
 static int
 run(const Options &options)
 {
     const string data = readFile(options.data + "/waap.data");
-    PrivateFolder folder(data);
+    DataFolder folder(data);
+    const string learned = options.state == "fresh" ? "" : folder.addLearned(options.state);
+    const string policy_text = options.policy.empty() ? "{}" : readFile(options.policy);
 
     // Lives until the process ends: the engine has objects that need it until then.
     static Surroundings *surroundings = new Surroundings();
-    (void)surroundings;
     // The same debug settings as in the agent.
     Debug::preload();
 
     Engine engine;
     engine.signatures = make_shared<Signatures>(folder.path());
     if (engine.signatures->fail()) throw runtime_error("the engine cannot read waap.data");
-    // no caches, so that each line is computed
-    engine.state = make_shared<WaapAssetState>(engine.signatures, folder.path(), nullptr, 0, 0, 0);
     setSignatures(engine.signatures.get());
 
-    if (!runSelfTest(engine.state)) {
+    if (!runSelfTest(engine, folder)) {
         complain("the self-test failed");
         return exit_self_test;
     }
 
-    print(answer_file, headerLine(options, data));
+    if (options.mode == "request") {
+        Policy policy;
+        try {
+            policy = setPolicy(policy_text, options.is_sequence);
+        } catch (const exception &e) {
+            throw runtime_error(string("policy: ") + e.what());
+        }
+        engine.states = makeStates(options, policy, engine, folder, surroundings->analyzer);
+        engine.request.is_recorded = options.bench == 0;
+        engine.request.is_short = options.detail == "short";
+        engine.request.is_sequence = options.is_sequence;
+        engine.request.level = policy.level;
+    } else {
+        engine.state = makeState(engine, folder);
+    }
+
+    print(answer_file, headerLine(options, data, learned, policy_text));
     if (options.bench > 0) {
         bench(options, engine);
     } else {

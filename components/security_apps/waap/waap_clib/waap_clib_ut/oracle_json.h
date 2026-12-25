@@ -237,6 +237,21 @@ jsonSortedBytesList(std::vector<std::string> items)
     return jsonBytesList(items);
 }
 
+// The patterns that were found: name and matches.
+template <typename Patterns>
+std::string
+jsonPatterns(const Patterns &patterns)
+{
+    std::string result;
+    for (const auto &pattern : patterns) {
+        if (!result.empty()) result += ',';
+        result += jsonText(pattern.first) + ":" + jsonSortedBytesList(pattern.second);
+    }
+    return "{" + result + "}";
+}
+
+std::string sha256(const std::string &data);
+
 } // namespace Oracle
 
 #endif // __ORACLE_JSON_H__

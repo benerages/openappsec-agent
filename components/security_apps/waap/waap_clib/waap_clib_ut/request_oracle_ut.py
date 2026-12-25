@@ -2,6 +2,7 @@
 """Tests of request_oracle. Usage: request_oracle_ut.py <path of request_oracle> [<folder with waap.data>]"""
 
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -356,6 +357,606 @@ class Isolation(OracleTest):
         forward = self.answers("apply", lines, "--isolate", "fork")
         self.assertEqual(self.answers("apply", lines, "--isolate", "reuse"), forward)
         self.assertEqual(self.answers("apply", lines[::-1], "--isolate", "reuse")[::-1], forward)
+
+
+HOST = (b"Host", b"example.com")
+
+
+def request(uri=b"/", *headers, body=(), id=1, method=b"GET", **more):
+    chunks = [body] if isinstance(body, bytes) else body
+    return {"id": id, "method": b64(method), "uri": b64(uri),
+            "headers": [[b64(name), b64(value)] for name, value in (HOST, *headers)],
+            "chunks": [b64(chunk) for chunk in chunks], **more}
+
+
+FORM = (b"Content-Type", b"application/x-www-form-urlencoded")
+JSON = (b"Content-Type", b"application/json")
+# the same as ATTACK
+ENCODED_ATTACK = b"1%27%20union%20select%20password%20from%20users--%20"
+
+FIELDS = ["best", "blocked_at", "error", "id", "limits", "notes", "regex_errors", "stage2", "values", "verdict"]
+LEVELS = ("critical", "high", "medium")
+
+
+def all_levels(value):
+    return {level: value for level in LEVELS}
+
+
+class RequestTest(OracleTest):
+    def ask(self, *arguments, options=(), **more):
+        answer, = self.answers("request", [request(*arguments, **more)], *options)
+        return answer
+
+    @staticmethod
+    def places(answer):
+        return [(value["stage"], value["location"], plain(value["name"])) for value in answer["values"]]
+
+    @staticmethod
+    def value_of(answer, location, name):
+        return [value for value in answer["values"] if (value["location"], plain(value["name"])) == (location, name)]
+
+
+class Request(RequestTest):
+    def test_the_output_has_the_documented_format(self):
+        result = execute("request", [request(b"/?q=1")])
+        header, line = result.stdout.splitlines()
+        self.assertEqual(json.loads(header)["isolate"], "fork")
+        answer = json.loads(line)
+        self.assertEqual(sorted(answer), FIELDS)
+        self.assertEqual(answer["best"], {"head": None, "body": None})
+        self.assertEqual(answer["limits"], {"head": "inspect", "body": "inspect", "which": None})
+        self.assertEqual((answer["verdict"], answer["blocked_at"]), (all_levels("pass"), all_levels(None)))
+        self.assertEqual((answer["regex_errors"], answer["error"]), (0, None))
+        for stage in ("head", "end"):
+            self.assertEqual(sorted(answer["stage2"][stage]),
+                             ["final", "fp_factor", "mean", "reputation", "threat", "variance"])
+        value, = self.value_of(answer, "url_param", b"q")
+        self.assertEqual(value, {
+            "stage": "head", "rescan": False, "kind": "scanned", "location": "url_param", "name": b64(b"q"),
+            "depth": 0, "binary": False, "split": None, "flags": None, "value": b64(b"1"), "skipped": False,
+            "scans": [{"of": "value", "input": b64(b"1"), "suspicious": False, "keywords": [], "regexes": [],
+                       "patterns": {}, "unescaped": "", "scored": None}]})
+
+    def test_the_order_of_the_values(self):
+        answer = self.ask(b"/a?q=1", (b"X-Note", b"b"), (b"Cookie", b"c=2"), (b"If-Match", b"a"), FORM, body=b"d=3&e=4",
+                          method=b"POST")
+        places = self.places(answer)
+        self.assertEqual(places[0], ("head", "url", b""))
+        self.assertEqual(places[1], ("head", "url_param", b"q"))
+        self.assertEqual(places[-2:], [("body", "body", b"d"), ("body", "body", b"e")])
+        headers = [name for _, location, name in places if location == "header"]
+        self.assertEqual(headers, sorted(headers))
+        self.assertIn(b"x-note", headers)
+        self.assertIn(("head", "cookie", b"c"), places)
+        self.assertEqual(answer["verdict"], all_levels("pass"))
+
+    def test_a_finding_in_a_parameter(self):
+        answer = self.ask(b"/?q=" + ENCODED_ATTACK)
+        value, = self.value_of(answer, "url_param", b"q")
+        scored = value["scans"][-1]["scored"]
+        self.assertEqual((scored["ignored"], scored["reported"], scored["accepted"]), (False, True, True))
+        self.assertEqual(sorted(scored), sorted(["keywords", "filtered", "after_filter", "pairs", "parts", "coefs",
+                                                 "score", "score_unfiltered", "ignored", "reported", "accepted"]))
+        best = answer["best"]["head"]
+        self.assertEqual(answer["values"][best["origin"]], value)
+        self.assertEqual((best["location"], plain(best["param"]), plain(best["sample"])), ("url_param", b"q", ATTACK))
+        for name in ("score", "keywords", "filtered", "after_filter", "pairs", "parts"):
+            self.assertEqual(best[name], scored[name])
+        self.assertIn("SQL Injection", best["attack_types"])
+        self.assertEqual(plain(best["keywords"]), sorted(plain(best["keywords"])))
+        self.assertEqual(answer["stage2"]["head"]["threat"], 4)
+        self.assertIsNone(answer["stage2"]["end"])
+        self.assertIsNone(answer["best"]["body"])
+        self.assertIsNone(answer["limits"]["body"])
+        self.assertEqual((answer["verdict"], answer["blocked_at"]), (all_levels("block"), all_levels("head")))
+        self.assertTrue(any(note.startswith(b"sv:url_param/q") for note in plain(answer["notes"])))
+
+    def test_the_first_of_two_equal_findings_is_the_best(self):
+        answer = self.ask(b"/?a=" + ENCODED_ATTACK + b"&b=" + ENCODED_ATTACK)
+        self.assertEqual(plain(answer["best"]["head"]["param"]), b"a")
+        second, = self.value_of(answer, "url_param", b"b")
+        self.assertEqual((second["scans"][-1]["scored"]["reported"], second["scans"][-1]["scored"]["accepted"]),
+                         (True, False))
+
+    def test_a_finding_in_the_body_only(self):
+        answer = self.ask(b"/", FORM, method=b"POST", body=[b"a=1&b=" + ENCODED_ATTACK[:20], ENCODED_ATTACK[20:]])
+        self.assertIsNone(answer["best"]["head"])
+        self.assertEqual(plain(answer["best"]["body"]["param"]), b"b")
+        self.assertEqual((answer["verdict"], answer["blocked_at"]), (all_levels("block"), all_levels("end")))
+        self.assertEqual(answer["stage2"]["head"]["threat"], 0)
+        self.assertEqual(answer["stage2"]["end"]["threat"], 4)
+
+    def test_a_weak_finding_does_not_block_at_each_level(self):
+        # Reaches different levels. The thresholds of the final score are 6, 3 and 1.
+        seen = set()
+        for word in (b"select", b"union", b"select union", b"/etc/passwd", b"<b", b"; id"):
+            answer = self.ask(b"/", JSON, method=b"POST",
+                              body=json.dumps({"a": word.decode()}).encode())
+            final = answer["stage2"]["end"]["final"]
+            expected = {level: "block" if final >= limit else "pass" for level, limit in zip(LEVELS, (6, 3, 1))}
+            self.assertEqual(answer["verdict"], expected)
+            seen.add(tuple(expected.values()))
+        self.assertGreater(len(seen), 1)
+
+    def test_cookies(self):
+        answer = self.ask(b"/", (b"Cookie", b"my_ga=1; theme=\"dark\""))
+        skipped, = self.value_of(answer, "cookie", b"my_ga")
+        self.assertEqual((skipped["kind"], skipped["scans"]), ("cookie-skipped", []))
+        quoted, = self.value_of(answer, "cookie", b"theme")
+        self.assertEqual(plain(quoted["value"]), b'"dark"')
+        self.assertEqual(plain(quoted["scans"][-1]["input"]), b"dark")
+
+    def test_the_name_is_scanned_before_the_value(self):
+        answer = self.ask(b"/?%3Cscript%3E=1")
+        value, = self.value_of(answer, "url_param", b"<script>")
+        self.assertEqual([(scan["of"], plain(scan["input"])) for scan in value["scans"]],
+                         [("name", b"<script>"), ("value", b"1")])
+        self.assertTrue(value["scans"][0]["suspicious"])
+        self.assertIsNotNone(value["scans"][0]["scored"])
+
+    def test_the_score_of_a_value_has_the_keywords_of_the_name(self):
+        answer = self.ask(b"/?%3Cscript%3E=%3Csvg/onload=alert(1)%3E")
+        value, = self.value_of(answer, "url_param", b"<script>")
+        name, content = value["scans"]
+        only_name = set(name["keywords"]) - set(content["keywords"])
+        self.assertTrue(only_name)
+        self.assertLessEqual(only_name, set(content["scored"]["keywords"]))
+
+    def test_only_the_last_of_repeated_headers(self):
+        answer = self.ask(b"/", (b"X-Note", b"first"), (b"x-note", b"second"))
+        value, = self.value_of(answer, "header", b"x-note")
+        self.assertEqual(plain(value["value"]), b"second")
+
+    def test_a_token_without_a_signature(self):
+        token = b64(b'{"alg":"none"}').rstrip("=").encode()
+        answer = self.ask(b"/", (b"Authorization", b"Bearer " + token + b".e30."))
+        best = answer["best"]["head"]
+        self.assertEqual((best["origin"], best["score"], plain(best["keywords"])), ("jwt", 9, [b"alg:none"]))
+        self.assertEqual((best["location"], plain(best["param"])), ("header", b"authorization"))
+        self.assertEqual(best["attack_types"], ["JWT"])
+
+    def test_the_segments_of_the_path_are_scanned_again(self):
+        answer = self.ask(b"/a/x%20union%20select/b")
+        rescan = [value for value in answer["values"] if value["rescan"]]
+        self.assertTrue(rescan)
+        self.assertEqual(plain([value["value"] for value in rescan]), [b"a", b"x union select", b"b"])
+        self.assertEqual({value["location"] for value in rescan}, {"url"})
+        self.assertFalse(answer["values"][answer["best"]["head"]["origin"]]["rescan"])
+
+    def test_an_external_entity_is_a_fixed_finding(self):
+        body = b'<?xml version="1.0"?><!DOCTYPE a [<!ENTITY b SYSTEM "file:///c">]><a>&b;</a>'
+        answer = self.ask(b"/", (b"Content-Type", b"application/xml"), body=body, method=b"POST")
+        fixed = [value for value in answer["values"] if value["kind"] == "fixed"]
+        self.assertTrue(fixed)
+        scan, = fixed[0]["scans"]
+        self.assertEqual((scan["of"], scan["suspicious"], plain(scan["keywords"])), ("value", True, [b"xml_entity"]))
+        self.assertEqual((scan["scored"]["score"], scan["scored"]["accepted"]), (10, True))
+        self.assertEqual(answer["best"]["body"]["attack_types"], ["XML External Entity"])
+        self.assertEqual(answer["values"][answer["best"]["body"]["origin"]], fixed[0])
+
+    def test_the_parts_of_a_list(self):
+        answer = self.ask(b"/?q=a%3Bb%3Bc")
+        parts = self.value_of(answer, "url_param", b"q.sem")
+        self.assertEqual([(value["split"], value["depth"], plain(value["value"])) for value in parts],
+                         [(None, 1, b"a"), ("sem", 1, b"b"), ("sem", 1, b"c")])
+
+    def test_the_source_can_be_given(self):
+        self.assertEqual(self.ask(b"/?q=1", source="2001:db8::1", source_identifier="198.51.100.7"),
+                         self.ask(b"/?q=1"))
+
+    def test_limits(self):
+        long = self.ask(b"/" + b"a" * 32768)
+        self.assertEqual((long["limits"]["head"], long["limits"]["body"]), ("drop", None))
+        self.assertTrue(long["limits"]["which"])
+        self.assertEqual((long["verdict"], long["blocked_at"]), (all_levels("block"), all_levels("head")))
+        self.assertEqual(long["stage2"], {"head": None, "end": None})
+        self.assertEqual(self.ask(b"/" + b"a" * 32767)["limits"]["head"], "inspect")
+
+        method = self.ask(b"/", method=b"BREW")
+        self.assertEqual(method["limits"]["head"], "drop")
+        self.assertNotEqual(method["limits"]["which"], long["limits"]["which"])
+
+        # a limit that is found with a part of the body, or only at its end
+        for size, stage in ((70000, "body"), (1, "end")):
+            deep = b'{"a":' * 45 + b'"' + b"x" * size + b'"' + b"}" * 45
+            body = self.ask(b"/", JSON, method=b"POST", body=[deep[:40000], deep[40000:]] if size > 1 else deep)
+            self.assertEqual((body["limits"]["head"], body["limits"]["body"]), ("inspect", "drop"))
+            self.assertEqual((body["verdict"], body["blocked_at"]), (all_levels("block"), all_levels(stage)))
+
+    def test_a_nul_ends_the_uri_and_the_method(self):
+        good = self.ask(b"/?q=1")
+        for cut in (self.ask(b"/?q=1\0&r=2"), self.ask(b"/?q=1", method=b"GET\0x")):
+            self.assertIs(cut.pop("cut_at_nul"), True)
+            self.assertEqual(cut, good)
+
+    def test_errors_in_the_check_of_clean_headers_are_counted(self):
+        value = b", ".join(b"192.0.2.%d" % i for i in range(20)) + b"!"
+        answer = self.ask(b"/", (b"X-Forwarded-For", value))
+        self.assertGreater(answer["header_errors"], 0)
+        self.assertEqual(answer["regex_errors"], 0)
+        self.assertNotIn("other_regex_errors", answer)
+
+    def test_the_short_form(self):
+        lines = [request(b"/?q=" + ENCODED_ATTACK, id=1),
+                 request(b"/?q=1", id=2), request(b"/?q=2", id=3), request(b"/?q=1", id=4)]
+        full = self.answers("request", lines)
+        short = self.answers("request", lines, "--detail", "short")
+        self.assertEqual(sorted(short[0]), ["best", "blocked_at", "error", "id", "regex_errors", "stage2", "values",
+                                            "values_hash", "verdict"])
+        for one, other in zip(short, full):
+            self.assertEqual(one["values"], len(other["values"]))
+            for name in ("stage2", "verdict", "blocked_at", "regex_errors", "error"):
+                self.assertEqual(one[name], other[name])
+        self.assertEqual(short[0]["best"]["head"],
+                         {name: full[0]["best"]["head"][name] for name in ("location", "param", "score", "keywords")})
+        self.assertIsNone(short[1]["best"]["head"])
+        hashes = [line["values_hash"] for line in short]
+        self.assertRegex(hashes[0], "^[0-9a-f]{64}$")
+        self.assertEqual(hashes[1], hashes[3])
+        self.assertEqual(len(set(hashes)), 3)
+
+    def test_the_hash_is_that_of_the_documented_text(self):
+        line = request(b"/?q=" + ENCODED_ATTACK)
+        full, = self.answers("request", [line])
+        short, = self.answers("request", [line], "--detail", "short")
+        for value in full["values"]:
+            del value["flags"]
+            for scan in value["scans"]:
+                for name in ("parts", "coefs", "score", "score_unfiltered"):
+                    (scan["scored"] or {}).pop(name, None)
+        text = json.dumps(full["values"], separators=(",", ":")).encode()
+        self.assertEqual(short["values_hash"], hashlib.sha256(text).hexdigest())
+
+    def test_a_broken_line_ends_the_run(self):
+        good = request()
+        for name, change in {
+            "empty chunk": {"chunks": [b64(b"a=1"), ""]}, "chunk is no string": {"chunks": [1]},
+            "unknown field": {"body": ""}, "source is no address": {"source": "example"},
+            "source is no text": {"source": 1}, "empty source identifier": {"source_identifier": ""},
+            "header without value": {"headers": [[b64(b"a")]]}, "header is no list": {"headers": [b64(b"a")]},
+            "headers are no list": {"headers": {}}, "header is no base64": {"headers": [["!", ""]]},
+        }.items():
+            with self.subTest(name):
+                self.assert_refused("request", {**good, **change}, good)
+        for name in ("method", "uri", "headers", "chunks"):
+            with self.subTest("no " + name):
+                self.assert_refused("request", {key: value for key, value in good.items() if key != name}, good)
+
+
+class RequestIsolation(OracleTest):
+    ATTACK = b"/?q=" + ENCODED_ATTACK
+    LINES = [request(uri, id=id, body=body) for id, (uri, body) in enumerate((
+        (b"/?q=1", ()), (ATTACK, ()), (b"/?q=1", ()), (b"/a?q=select", ()), (b"/", b"q=select"), (ATTACK, ()),
+        (b"/?q=1", ()), (b"/a?q=select", ()), (b"/?q=a;b", b'{"a":["b","../../c"]}'), (b"/a?q=select", ()),
+    ), 1)]
+
+    def test_the_other_lines_do_not_change_an_answer(self):
+        for isolate in ("fork", "reuse"):
+            with self.subTest(isolate):
+                answers = self.answers("request", self.LINES, "--isolate", isolate)
+                for answer in answers:
+                    del answer["id"]
+                self.assertEqual(answers[0], answers[2])
+                self.assertEqual(answers[0], answers[6])
+                self.assertEqual(answers[1], answers[5])
+                self.assertEqual(answers[3], answers[7])
+                self.assertEqual(answers[3], answers[9])
+
+    def test_both_ways_give_the_same_bytes(self):
+        def output(lines, isolate, detail):
+            result = execute("request", lines, "--isolate", isolate, "--detail", detail)
+            self.assertEqual((result.returncode, result.stderr), (0, b""))
+            return result.stdout.splitlines()[1:]
+
+        # enough for a new state in between: after 1000 requests
+        lines = [dict(line, id=id) for id, line in enumerate(self.LINES * 105)]
+        for detail in ("full", "short"):
+            expected = output(lines[:10], "fork", "full") if detail == "full" else output(lines, "fork", detail)
+            self.assertEqual(output(lines, "reuse", detail)[:len(expected)], expected)
+            self.assertEqual(output(lines[::-1], "reuse", detail)[::-1][:len(expected)], expected)
+
+    def test_a_line_that_ends_the_process_is_an_error(self):
+        good = self.answers("request", self.LINES)
+        for isolate in ("fork", "reuse"):
+            for option, options, error in (
+                ("--test-abort", [], "signal: 6"), ("--test-hang", ["--timeout", "1"], "timeout"),
+            ):
+                with self.subTest(isolate=isolate, option=option):
+                    answers = self.answers("request", self.LINES, "--isolate", isolate, option, "2", *options)
+                    self.assertEqual(answers[1], {"id": 2, "error": error})
+                    self.assertEqual(answers[:1] + answers[2:], good[:1] + good[2:])
+
+    def test_shards(self):
+        good = self.answers("request", self.LINES)
+        for number in range(3):
+            self.assertEqual(self.answers("request", self.LINES, "--shard", f"{number}/3"), good[number::3])
+        self.assertEqual(self.answers("request", self.LINES, "--shard", "0/1"), good)
+
+    def test_a_broken_line_of_a_shard_has_its_number_in_the_input(self):
+        result = execute("request", [self.LINES[0]] * 4 + ["x"], "--shard", "0/2")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"line 5: ", result.stderr)
+
+    def test_wrong_options_are_refused(self):
+        for options in (("--shard", "2/2"), ("--shard", "0/0"), ("--shard", "1"), ("--shard", "a/b"),
+                        ("--detail", "x"), ("--state", "/nonexistent"), ("--policy", "/nonexistent"),
+                        ("--sequence", "--shard", "0/2"), ("--sequence", "--isolate", "fork")):
+            with self.subTest(options):
+                result = execute("request", [], *options)
+                self.assertEqual((result.returncode, result.stdout), (1, b""))
+                self.assertTrue(result.stderr)
+        for option in (("--detail", "short"), ("--state", "fresh"), ("--sequence",), ("--policy", "x")):
+            with self.subTest(option):
+                result = execute("apply", [], *option)
+                self.assertEqual((result.returncode, result.stdout), (1, b""))
+                self.assertIn(b"only for --mode request", result.stderr)
+
+    def test_bench(self):
+        for options in ((), ("--isolate", "reuse")):
+            result = execute("request", self.LINES, "--bench", "3", *options)
+            self.assertEqual((result.returncode, result.stderr), (0, b""))
+            bench = json.loads(result.stdout.splitlines()[1])
+            self.assertEqual((bench["lines"], bench["passes"]), (10, 3))
+            self.assertGreater(bench["cpu_us"], 0)
+
+
+class FileTest(RequestTest):
+    """Requests with files for an option."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def write(self, name, content):
+        path = os.path.join(self.folder, name)
+        with open(path, "w") as file:
+            file.write(content if isinstance(content, str) else json.dumps(content))
+        return path
+
+
+def condition(key, *values):
+    return {"type": "condition", "op": "equals", "key": key, "value": list(values)}
+
+
+def both(*items, op="and"):
+    return {"type": "operator", "op": op, "items": list(items)}
+
+
+def exception(match, value, key="action", id="00000000-0000-4000-8000-000000000001"):
+    return {"match": match, "behavior": {"id": id, "key": key, "value": value}}
+
+
+class Policy(FileTest):
+    ATTACK = RequestIsolation.ATTACK
+
+    def with_policy(self, policy, *arguments, options=(), **more):
+        path = self.write("policy.json", policy)
+        return self.ask(*arguments, options=("--policy", path, *options), **more)
+
+    def test_the_header_line_names_the_policy(self):
+        path = self.write("policy.json", {})
+        header = json.loads(execute("request", [], "--policy", path).stdout)
+        with open(path, "rb") as file:
+            self.assertEqual(header["policy"], hashlib.sha256(file.read()).hexdigest())
+        self.assertNotIn("policy", json.loads(execute("request", []).stdout))
+
+    def test_an_empty_policy_changes_nothing(self):
+        self.assertEqual(self.with_policy({}, self.ATTACK), self.ask(self.ATTACK))
+
+    def test_ignore_a_parameter(self):
+        policy = {"exceptions": [exception(condition("paramName", "q"), "ignore")]}
+        answer = self.with_policy(policy, self.ATTACK)
+        value, = self.value_of(answer, "url_param", b"q")
+        self.assertTrue(value["skipped"])
+        scored = value["scans"][-1]["scored"]
+        self.assertEqual((scored["ignored"], scored["reported"], scored["accepted"]), (True, False, None))
+        self.assertGreater(scored["score"], 0)
+        self.assertIsNone(answer["best"]["head"])
+        self.assertEqual(answer["verdict"], all_levels("pass"))
+        other = self.with_policy(policy, self.ATTACK.replace(b"q=", b"r="))
+        self.assertEqual(other["verdict"], all_levels("block"))
+
+    def test_ignore_an_indicator(self):
+        plain_answer = self.ask(b"/?q=select")
+        policy = {"exceptions": [exception(both(condition("paramName", "q"), condition("indicator", "select")),
+                                           "ignore")]}
+        answer = self.with_policy(policy, b"/?q=select")
+        before = self.value_of(plain_answer, "url_param", b"q")[0]["scans"][-1]["scored"]
+        after = self.value_of(answer, "url_param", b"q")[0]["scans"][-1]["scored"]
+        self.assertIn(b"select", plain(before["after_filter"]))
+        self.assertNotIn(b"select", plain(after["after_filter"]))
+        self.assertIn(b"select", plain(after["filtered"]))
+
+    def test_accept_and_reject(self):
+        accept = exception(condition("url", "/a"), "accept")
+        reject = exception(condition("sourceIP", "198.51.100.0/24"), "reject",
+                           id="00000000-0000-4000-8000-000000000002")
+        policy = {"exceptions": [accept, reject]}
+        accepted = self.with_policy(policy, b"/a" + self.ATTACK[1:])
+        self.assertIsNotNone(accepted["best"]["head"])
+        self.assertEqual((accepted["verdict"], accepted["blocked_at"]), (all_levels("pass"), all_levels(None)))
+        self.assertEqual(accepted["stage2"], {"head": None, "end": None})
+        self.assertEqual(self.with_policy(policy, b"/b" + self.ATTACK[1:])["verdict"], all_levels("block"))
+        rejected = self.with_policy(policy, b"/b", source="198.51.100.7")
+        self.assertEqual((rejected["verdict"], rejected["blocked_at"]), (all_levels("block"), all_levels("head")))
+        self.assertIsNone(rejected["best"]["head"])
+        self.assertEqual(self.with_policy(policy, b"/b")["verdict"], all_levels("pass"))
+
+    def test_an_exception_can_match_only_at_the_end(self):
+        def body(value, action):
+            return self.with_policy({"exceptions": [exception(condition("paramName", "d"), action)]}, b"/",
+                                    FORM, method=b"POST",
+                                    body=b"c=1&d=" + value)
+
+        accepted = body(ENCODED_ATTACK, "accept")
+        self.assertIsNotNone(accepted["stage2"]["head"])
+        self.assertIsNone(accepted["stage2"]["end"])
+        self.assertEqual(accepted["verdict"], all_levels("pass"))
+        rejected = body(ENCODED_ATTACK, "reject")
+        self.assertEqual((rejected["verdict"], rejected["blocked_at"]), (all_levels("block"), all_levels("end")))
+
+    def test_what_matches_after_the_headers_holds_until_the_end(self):
+        policy = {"exceptions": [exception(condition("paramLocation", "url_param"), "accept")]}
+        for uri, expected in ((b"/?q=select", "pass"), (b"/?q=1", "block")):
+            answer = self.with_policy(policy, uri, FORM, method=b"POST", body=b"c=1&d=" + ENCODED_ATTACK)
+            self.assertEqual(answer["best"]["body"]["location"], "body")
+            self.assertEqual(answer["verdict"], all_levels(expected))
+
+    def test_more_than_two_conditions(self):
+        match = both(condition("url", "/a"), condition("hostName", "example.com"), condition("method", "GET"),
+                     condition("sourceIP", "192.0.2.0/24", "198.51.100.0/24"))
+        policy = {"exceptions": [exception(match, "accept")]}
+        self.assertEqual(self.with_policy(policy, b"/a" + self.ATTACK[1:])["verdict"], all_levels("pass"))
+        self.assertEqual(self.with_policy(policy, b"/a" + self.ATTACK[1:], source="203.0.113.1")["verdict"],
+                         all_levels("block"))
+        self.assertEqual(self.with_policy(policy, b"/a" + self.ATTACK[1:], method=b"PUT")["verdict"],
+                         all_levels("block"))
+
+    def test_the_self_test_does_not_depend_on_the_policy(self):
+        for policy in (
+            {"exceptions": [exception(condition("url", ".*"), "ignore")]},
+            {"exceptions": [exception(condition("paramName", ".*"), "ignore")]},
+            {"exceptions": [exception(condition("url", ".*"), "accept")]},
+            {"parameters": {"max_body_size": "1"}},
+        ):
+            with self.subTest(policy):
+                self.assertEqual(self.with_policy(policy, b"/")["verdict"], all_levels("pass"))
+
+    def test_the_parameters_reach_the_engine(self):
+        answer = self.with_policy({"parameters": {"max_body_size": "3"}}, b"/", method=b"POST", body=[b"a=1", b"&b=2"])
+        self.assertFalse(self.value_of(answer, "body", b"b"))
+
+    def test_a_request_does_not_change_the_next_one(self):
+        path = self.write("policy.json", {"exceptions": [
+            exception(both(condition("paramName", "q"), condition("indicator", "select")), "ignore")]})
+        lines = [request(b"/?r=select", id=1), request(b"/?q=select", id=2), request(b"/?r=select", id=1)]
+        for isolate in ("fork", "reuse"):
+            first, _, second = self.answers("request", lines, "--isolate", isolate, "--policy", path)
+            self.assertEqual(first, second)
+
+    def test_a_broken_policy_is_refused(self):
+        match = condition("url", "/a")
+        for name, policy in {
+            "no JSON": "x", "no object": "[]", "unknown field": {"exception": []},
+            "exceptions are no list": {"exceptions": {}},
+            "unknown field of an exception": {"exceptions": [dict(exception(match, "accept"), name="a")]},
+            "no match": {"exceptions": [{"behavior": exception(match, "accept")["behavior"]}]},
+            "no id": {"exceptions": [{"match": match, "behavior": {"key": "action", "value": "accept"}}]},
+            "empty id": {"exceptions": [exception(match, "accept", id="")]},
+            "unknown key": {"exceptions": [exception(condition("paramname", "a"), "accept")]},
+            "unknown behavior": {"exceptions": [exception(match, "allow")]},
+            "log cannot accept": {"exceptions": [exception(match, "accept", key="log")]},
+            "unknown op": {"exceptions": [exception({**match, "op": "in"}, "accept")]},
+            "unknown operator": {"exceptions": [exception(both(match, match, op="xor"), "accept")]},
+            "only one item": {"exceptions": [exception(both(match), "accept")]},
+            "no value": {"exceptions": [exception(condition("url"), "accept")]},
+            "bad pattern": {"exceptions": [exception(condition("url", "["), "accept")]},
+            "bad address": {"exceptions": [exception(condition("sourceIP", "192.0.2.300"), "accept")]},
+            "level without --sequence": {"practice": {"webAttackMitigationAction": "High"}},
+            "field of the tool": {"practice": {"assetId": "a"}},
+            "parameter is no text": {"parameters": {"max_body_size": 3}},
+        }.items():
+            with self.subTest(name):
+                result = execute("request", [request()], "--policy", self.write("policy.json", policy))
+                self.assertEqual((result.returncode, result.stdout), (1, b""))
+                self.assertIn(b"policy", result.stderr)
+
+
+def learned(values):
+    """A file with learned data: {key: [value]}."""
+    return {
+        "version": 3,
+        "params": {"minSources": 10, "minIntervals": 5, "intervalDuration": 120, "ratioThreshold": 0.8,
+                   "learnPermanently": True, "maxMemoryUsage": 41943040},
+        "last_indicators_update": 0,
+        "confidence_levels": [],
+        "confident_sets": [{"key": key, "value": {"first": sorted(items), "second": 0}}
+                           for key, items in sorted(values.items())],
+        "latest_index": 0,
+    }
+
+
+class State(FileTest):
+    def test_learned_keywords_are_filtered(self):
+        self.write("5.data", learned({"url_param#q": ["select"]}))
+        for name in (b"q", b"r"):
+            before = self.value_of(self.ask(b"/?" + name + b"=select"), "url_param", name)[0]["scans"][-1]["scored"]
+            after = self.value_of(self.ask(b"/?" + name + b"=select", options=("--state", self.folder)),
+                                  "url_param", name)[0]["scans"][-1]["scored"]
+            self.assertEqual(plain(before["filtered"]), [])
+            self.assertEqual(plain(after["filtered"]), [b"select"] if name == b"q" else [])
+            self.assertEqual(before["score_unfiltered"], after["score_unfiltered"])
+
+    def test_learned_types(self):
+        self.write("4.data", learned({"url_param#q": ["local_file_path"]}))
+        answer = self.ask(b"/?q=http://example.com/a", options=("--state", self.folder))
+        value, = self.value_of(answer, "url_param", b"q")
+        self.assertEqual((value["kind"], plain(value["scans"][0]["keywords"])), ("fixed", [b"url_instead_of_file"]))
+        self.assertEqual(answer["best"]["head"]["attack_types"], ["URL instead of file"])
+
+    def test_the_folder_is_only_read(self):
+        # the engine deletes these files if they are not to be learned for ever
+        content = learned({"url_param#q": ["select"]})
+        content["params"]["learnPermanently"] = False
+        path = self.write("5.data", content)
+        lines = [request(b"/?q=select", id=1), request(b"/?q=select", id=1)]
+        policy = os.path.join(self.folder, "policy.json")
+        self.write("policy.json", {"exceptions": [exception(condition("url", "/b"), "accept")]})
+        first, second = self.answers("request", lines, "--isolate", "reuse", "--state", self.folder, "--policy", policy)
+        self.assertEqual(first, second)
+        with open(path) as file:
+            self.assertEqual(json.load(file), content)
+
+    def test_the_header_line_names_the_state(self):
+        def state():
+            return json.loads(execute("request", [], "--state", self.folder).stdout)["state"]
+
+        self.write("5.data", learned({"url_param#q": ["select"]}))
+        first = state()
+        self.assertRegex(first, "^[0-9a-f]{64}$")
+        self.assertEqual(state(), first)
+        self.write("5.data", learned({"url_param#q": ["union"]}))
+        self.assertNotEqual(state(), first)
+
+    def test_a_folder_without_learned_data_is_refused(self):
+        self.write("other.txt", "")
+        result = execute("request", [], "--state", self.folder)
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.write("5.data", "not a state")
+        result = execute("request", [], "--state", self.folder)
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+
+
+class Sequence(FileTest):
+    LINES = [request(b"/?q=1", id=1), request(RequestIsolation.ATTACK, id=2), request(b"/?q=1", id=3)]
+
+    def test_the_state_goes_on(self):
+        first, attack, last = self.answers("request", self.LINES, "--sequence")
+        self.assertNotEqual(first["stage2"], last["stage2"])
+        self.assertLess(last["stage2"]["end"]["reputation"], first["stage2"]["end"]["reputation"])
+        self.assertEqual((attack["verdict"], attack["blocked_at"]), ({"critical": "block"}, {"critical": "head"}))
+        self.assertEqual((last["verdict"], last["blocked_at"]), ({"critical": "pass"}, {"critical": None}))
+        self.assertEqual(first["stage2"], self.answers("request", self.LINES)[0]["stage2"])
+
+    def test_the_level_is_that_of_the_policy(self):
+        line = [request(b"/?q=select%20union")]
+        single, = self.answers("request", line)
+        for action, level in (("Low", "critical"), ("Balanced", "high"), ("High", "medium")):
+            path = self.write("policy.json", {"practice": {"webAttackMitigationAction": action}})
+            answer, = self.answers("request", line, "--sequence", "--policy", path)
+            self.assertEqual(answer["verdict"], {level: single["verdict"][level]})
+            self.assertEqual(answer["blocked_at"], {level: single["blocked_at"][level]})
+
+    def test_the_header_line_says_so(self):
+        self.assertEqual(json.loads(execute("request", [], "--sequence").stdout)["isolate"], "sequence")
+
+    def test_a_line_that_ends_the_process_ends_the_run(self):
+        result = execute("request", self.LINES, "--sequence", "--test-abort", "2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1]), {"id": 2, "error": "signal: 6"})
+        self.assertEqual(len(result.stdout.splitlines()), 3)
+        self.assertIn(b"line 2: ", result.stderr)
 
 
 class Run(OracleTest):
