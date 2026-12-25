@@ -99,16 +99,26 @@ TEST(HttpLogSecrets, Messages)
         ),
         "limiting requests, request: \"GET /a?auth=*** HTTP/1.1\", referrer: \"https://a.b/?sid=***\""
     );
+    EXPECT_EQ(
+        HttpLogSecrets::messageForLog(
+            "a, request: \"GET /a?b=1&sid=x\"y z HTTP/1.1\", upstream: \"http://a.b/?sid=x\"y&c=1\""
+        ),
+        "a, request: \"GET /a?b=1&sid=*** HTTP/1.1\", upstream: \"http://a.b/?sid=***&c=1\""
+    );
+    EXPECT_EQ(HttpLogSecrets::messageForLog("open() \"/a b\" failed (2: x)"), "open() \"/a b\" failed (2: x)");
+    EXPECT_EQ(HttpLogSecrets::messageForLog("request: \"GET /a?sid=x y"), "request: \"GET /a?sid=***");
+    EXPECT_EQ(HttpLogSecrets::messageForLog("to https://a.b/?sid=x now"), "to https://a.b/?sid=*** now");
     EXPECT_EQ(HttpLogSecrets::messageForLog(" a  \"b\" "), " a  \"b\" ");
 }
 
 TEST(HttpLogSecrets, LongInputTakesLinearTime)
 {
-    for (const char *piece : {"&", ";", "?", "://", "://a@", "a=", "%", "["}) {
+    for (const char *piece : {"&", ";", "?", "://", "://a@", "a=", "%", "[", "\"", "\" "}) {
         string text;
         while (text.size() < 4000000) text += piece;
         const auto start = chrono::steady_clock::now();
         HttpLogSecrets::queryForLog(text);
+        HttpLogSecrets::messageForLog(text);
         EXPECT_LT(chrono::steady_clock::now() - start, chrono::seconds(10)) << piece;
     }
 }

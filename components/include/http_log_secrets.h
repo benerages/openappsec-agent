@@ -168,17 +168,31 @@ urlForLog(const std::string &url)
     return start == std::string::npos ? text : parametersForLog(text, start + 1);
 }
 
-// A message with addresses in it, such as a line of the error log of nginx
+// A line of the error log of nginx, with fields such as: request: "GET /path?query HTTP/1.1", referrer: "address".
+// nginx does not escape quotes in them, so only a quote before a comma, a space or the end closes a field.
 inline std::string
 messageForLog(const std::string &message)
 {
     static const std::string separators(" \t\r\n\v\f\"");
+    const size_t size = message.size();
     std::string result;
-    result.reserve(message.size());
-    for (size_t start = 0; start < message.size();) {
-        const size_t end = std::min(message.find_first_of(separators, start), message.size());
+    result.reserve(size);
+    for (size_t start = 0; start < size;) {
+        size_t end = std::min(message.find_first_of(separators, start), size);
         result += urlForLog(message.substr(start, end - start));
-        if (end < message.size()) result += message[end];
+        if (end == size) break;
+        result += message[end];
+        start = end + 1;
+        if (message[end] != '"') continue;
+
+        end = std::min(message.find('"', start), size);
+        while (end + 1 < size && message[end + 1] != ',' && message[end + 1] != ' ') {
+            end = std::min(message.find('"', end + 1), size);
+        }
+        const std::string field = message.substr(start, end - start);
+        const size_t protocol = std::min(field.rfind(" HTTP/"), field.size());
+        result.append(urlForLog(field.substr(0, protocol))).append(field, protocol, std::string::npos);
+        if (end < size) result += '"';
         start = end + 1;
     }
     return result;
