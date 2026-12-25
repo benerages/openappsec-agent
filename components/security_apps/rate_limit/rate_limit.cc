@@ -1,4 +1,6 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "rate_limit.h"
+#include "http_log_secrets.h"
 
 #include <memory>
 #include <string>
@@ -529,12 +531,12 @@ public:
             << LogField("assetName", rule_by_ctx.getAssetName())
             << LogField("ruleId", rule_by_ctx.getRuleId())
             << LogField("ruleName", rule_by_ctx.getRuleName())
-            << LogField("httpUriPath", uri)
-            << LogField("httpSourceId", source_identifier)
+            << LogField("httpUriPath", HttpLogSecrets::urlForLog(uri))
             << LogField("securityAction", (calcRuleAction(rule) == RateLimitAction::PREVENT ? "Prevent" : "Detect"))
             << LogField("waapIncidentType", "Rate Limit");
 
         auto env = Singleton::Consume<I_Environment>::by<RateLimit>();
+        log << LogField("httpSourceId", HttpLogSecrets::sourceIdentifierForLog(env, source_identifier));
         auto http_method = env->get<string>(HttpTransactionData::method_ctx);
         if (http_method.ok()) log << LogField("httpMethod", http_method.unpack());
 

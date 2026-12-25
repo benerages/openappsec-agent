@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "Waf2Engine.h"
+#include "http_log_secrets.h"
 #include "waap.h"
 #include "WaapAssetState.h"
 #include "CidrMatch.h"
@@ -1643,7 +1644,7 @@ void Waf2Transaction::appendCommonLogFields(LogGen& waapLog,
         waapLog << LogField("proxyIP", static_cast<std::string>(proxy_ip.unpack()));
     }
     waapLog << LogField("sourceIP", m_remote_addr);
-    waapLog << LogField("httpSourceId", m_source_identifier);
+    waapLog << LogField("httpSourceId", HttpLogSecrets::sourceIdentifierForLog(env, m_source_identifier));
     if (getProfileAgentSettingWithDefault<bool>(false, "agent.saasProfile.ignoreSourceIP")){
         dbgTrace(D_WAAP) << "ignoring remote port in nexus log";
     } else {
@@ -1657,7 +1658,7 @@ void Waf2Transaction::appendCommonLogFields(LogGen& waapLog,
     const auto& decision = m_waapDecision.getDecision(practiceType);
     bool send_extended_log = shouldSendExtendedLog(triggerLog, practiceType);
     if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webUrlPath) || decision->shouldForceLog()) {
-        std::string httpUriPath = m_uriPath;
+        std::string httpUriPath = HttpLogSecrets::urlForLog(m_uriPath);
 
         if (httpUriPath.length() > MAX_LOG_FIELD_SIZE)
         {
@@ -1667,14 +1668,15 @@ void Waf2Transaction::appendCommonLogFields(LogGen& waapLog,
         waapLog << LogField("httpUriPath", httpUriPath, LogFieldOption::XORANDB64);
     }
     if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webUrlQuery) || decision->shouldForceLog()) {
-        std::string uriQuery = m_uriQuery;
+        std::string uriQuery = HttpLogSecrets::queryForLog(m_uriQuery);
         if (uriQuery.length() > MAX_LOG_FIELD_SIZE)
         {
             uriQuery.resize(MAX_LOG_FIELD_SIZE);
         }
         waapLog << LogField("httpUriQuery", uriQuery, LogFieldOption::XORANDB64);
     }
-    if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webHeaders) || decision->shouldForceLog()) {
+    // unlike the path and the query, not because of an exception: only if the policy asks for them
+    if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webHeaders)) {
         waapLog << LogField("httpRequestHeaders", logHeadersStr(), LogFieldOption::XORANDB64);
     }
     // Log http response code if it is known

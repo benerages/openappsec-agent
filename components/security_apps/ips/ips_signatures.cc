@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "ips_signatures.h"
 
 #include <sstream>
@@ -15,6 +16,7 @@
 #include "ips_entry.h"
 #include "ips_metric.h"
 #include "ips_common_types.h"
+#include "http_log_secrets.h"
 
 USE_DEBUG_FLAG(D_IPS);
 
@@ -402,13 +404,21 @@ SignatureAndAction::matchSilent(const Buffer &sample) const
 
     auto path  = env->get<Buffer>("HTTP_PATH_DECODED");
     if (path.ok()) {
-        log << LogField("httpUriPath", getSubString(path, 1536), LogFieldOption::XORANDB64);
+        log << LogField(
+            "httpUriPath",
+            HttpLogSecrets::urlForLog(static_cast<string>(path.unpack())).substr(0, 1536),
+            LogFieldOption::XORANDB64
+        );
     } else {
         auto transaction_path = env->get<string>(HttpTransactionData::uri_path_decoded);
         if (transaction_path.ok()) {
             auto uri_path = transaction_path.unpack();
             auto question_mark = uri_path.find('?');
-            log << LogField("httpUriPath", uri_path.substr(0, question_mark), LogFieldOption::XORANDB64);
+            log << LogField(
+                "httpUriPath",
+                HttpLogSecrets::urlForLog(uri_path.substr(0, question_mark)),
+                LogFieldOption::XORANDB64
+            );
         }
     }
 
@@ -530,7 +540,7 @@ void SignatureAndAction::sendLog(
 
     auto source_identifier = env->get<string>(HttpTransactionData::source_identifier);
     if (source_identifier.ok()) {
-        log << LogField("httpSourceId", static_cast<string>(source_identifier.unpack()));
+        log << LogField("httpSourceId", HttpLogSecrets::sourceIdentifierForLog(env, source_identifier.unpack()));
     }
 
     auto req_header = ips_state.getTransactionData(IPSCommonTypes::requests_header_for_log);
@@ -547,24 +557,36 @@ void SignatureAndAction::sendLog(
     if (trigger.isWebLogFieldActive(url_path)) {
         auto path  = env->get<Buffer>("HTTP_PATH_DECODED");
         if (path.ok()) {
-            log << LogField("httpUriPath", getSubString(path, max_size), LogFieldOption::XORANDB64);
+            log << LogField(
+                "httpUriPath",
+                HttpLogSecrets::urlForLog(static_cast<string>(path.unpack())).substr(0, max_size),
+                LogFieldOption::XORANDB64
+            );
         } else {
             auto transaction_path = env->get<string>(HttpTransactionData::uri_path_decoded);
             if (transaction_path.ok()) {
                 auto uri_path = transaction_path.unpack();
                 auto question_mark = uri_path.find('?');
-                log << LogField("httpUriPath", uri_path.substr(0, question_mark), LogFieldOption::XORANDB64);
+                log << LogField(
+                    "httpUriPath",
+                    HttpLogSecrets::urlForLog(uri_path.substr(0, question_mark)),
+                    LogFieldOption::XORANDB64
+                );
             }
         }
     }
     if (trigger.isWebLogFieldActive(url_query)) {
         auto query = env->get<Buffer>("HTTP_QUERY_DECODED");
         if (query.ok()) {
-            log << LogField("httpUriQuery", getSubString(query, max_size), LogFieldOption::XORANDB64);
+            log << LogField(
+                "httpUriQuery",
+                HttpLogSecrets::queryForLog(static_cast<string>(query.unpack())).substr(0, max_size),
+                LogFieldOption::XORANDB64
+            );
         } else {
             auto transaction_query = env->get<string>(HttpTransactionData::uri_query_decoded);
             if (transaction_query.ok()) {
-                log << LogField("httpUriQuery", transaction_query.unpack());
+                log << LogField("httpUriQuery", HttpLogSecrets::queryForLog(transaction_query.unpack()));
             }
         }
     }

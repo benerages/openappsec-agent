@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -73,7 +74,11 @@ public:
 
     const std::string & getSessionTenant() const { return session_tenant; }
     void setSessionTenantAndProfile(const std::string &tenant, const std::string &profile);
-    void setSourceIdentifier(const std::string &header_key, const std::string &source_identifier);
+    void setSourceIdentifier(
+        const std::string &header_key,
+        const std::string &source_identifier,
+        bool is_secret = false // then it does not get into logs
+    );
     const std::string & getSourceIdentifiersType() const;
 
     const std::string & getSessionUUID() const { return uuid; }
@@ -97,6 +102,7 @@ private:
     std::string             uuid;
     std::string             source_identifier;
     std::string             identifier_type;
+    bool                    is_source_identifier_secret = false;
     std::map<std::string, std::string> saved_data;
     ApplicationState application_state = ApplicationState::UNKOWN;
 };

@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "layer_7_access_control.h"
 
 #include <string>
@@ -11,6 +12,7 @@
 #include "intelligence_comp_v2.h"
 #include "intelligence_is_v2/query_request_v2.h"
 #include "log_generator.h"
+#include "http_log_secrets.h"
 
 USE_DEBUG_FLAG(D_L7_ACCESS_CONTROL);
 
@@ -365,8 +367,11 @@ Maybe<LogField, Context::Error>
 Layer7AccessControl::Impl::genLogField(const string &log_key, const string &env_key) const
 {
     auto value = i_env->get<string>(env_key);
-    if (value.ok()) return LogField(log_key, *value);
-    return value.passErr();
+    if (!value.ok()) return value.passErr();
+    if (log_key == "httpUriQuery") return LogField(log_key, HttpLogSecrets::queryForLog(*value));
+    if (log_key == "httpUriPath") return LogField(log_key, HttpLogSecrets::urlForLog(*value));
+    if (log_key == "httpSourceId") return LogField(log_key, HttpLogSecrets::sourceIdentifierForLog(i_env, *value));
+    return LogField(log_key, *value);
 }
 
 Maybe<LogField, Context::Error>

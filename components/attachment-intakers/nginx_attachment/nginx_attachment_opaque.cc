@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,6 +13,7 @@
 // limitations under the License.
 
 #include "nginx_attachment_opaque.h"
+#include "http_log_secrets.h"
 
 #include "boost/uuid/uuid.hpp"
 #include "boost/uuid/uuid_generators.hpp"
@@ -67,6 +69,10 @@ NginxAttachmentOpaque::NginxAttachmentOpaque(HttpTransactionData _transaction_da
     ctx.registerValue<IPAddr>(HttpTransactionData::client_ip_ctx, transaction_data.getSourceIP());
     ctx.registerValue<uint16_t>(HttpTransactionData::client_port_ctx, transaction_data.getSourcePort());
     ctx.registerFunc<string>(HttpTransactionData::source_identifier, [this](){ return source_identifier; });
+    ctx.registerFunc<bool>(
+        HttpLogSecrets::source_identifier_is_secret,
+        [this](){ return is_source_identifier_secret; }
+    );
 
     ctx.registerQuickAccessValue<string>(HttpTransactionData::uri_ctx, transaction_data.getParsedURI());
     auto decoder = makeVirtualContainer<HexDecoder<'%'>>(transaction_data.getURI());
@@ -109,8 +115,12 @@ NginxAttachmentOpaque::setSessionTenantAndProfile(const string &tenant, const st
 }
 
 void
-NginxAttachmentOpaque::setSourceIdentifier(const string &header_key, const string &new_source_identifier)
+NginxAttachmentOpaque::setSourceIdentifier(
+    const string &header_key,
+    const string &new_source_identifier,
+    bool is_secret)
 {
+    is_source_identifier_secret = is_secret;
     identifier_type = header_key;
     source_identifier = new_source_identifier;
 }
@@ -133,6 +143,10 @@ NginxAttachmentOpaque::setSavedData(const string &name, const string &data, EnvK
 {
     saved_data[name] = data;
     ctx.registerValue(name, data, log_ctx);
+    if (name == HttpTransactionData::source_identifier) {
+        // from now on this address is used, also if setSourceIdentifier gets a cookie later
+        ctx.registerValue<bool>(HttpLogSecrets::source_identifier_is_secret, false);
+    }
 }
 
 bool

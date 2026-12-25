@@ -1,4 +1,6 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "http_geo_filter.h"
+#include "http_log_secrets.h"
 
 #include <errno.h>
 #include <unistd.h>
@@ -465,7 +467,12 @@ private:
         if (source_ip.ok()) log << LogField("sourceIP", convertIpAddrToString(source_ip.unpack()));
 
         auto source_identifier = env->get<string>(HttpTransactionData::source_identifier);
-        if (source_identifier.ok()) log << LogField("httpSourceId", source_identifier.unpack());
+        if (source_identifier.ok()) {
+            log << LogField(
+                "httpSourceId",
+                HttpLogSecrets::sourceIdentifierForLog(env, source_identifier.unpack())
+            );
+        }
 
         auto source_port = env->get<string>(HttpTransactionData::client_port_ctx);
         if (source_port.ok()) log << LogField("sourcePort", source_port.unpack());

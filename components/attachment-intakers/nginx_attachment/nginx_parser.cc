@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -19,6 +20,7 @@
 #include "compression_utils.h"
 #include "nginx_attachment.h"
 #include "nginx_attachment_opaque.h"
+#include "http_log_secrets.h"
 #include "user_identifiers_config.h"
 #include "debug.h"
 
@@ -256,9 +258,10 @@ NginxParser::parseRequestHeaders(const Buffer &data, const unordered_set<string>
         if (!header.shouldLog()) {
             continue;
         }
+        const string name = static_cast<string>(header.getKey()); // only logs use what is saved here
         opaque.addToSavedData(
             HttpTransactionData::req_headers,
-            static_cast<string>(header.getKey()) + ": " + static_cast<string>(header.getValue()) + "\r\n"
+            name + ": " + HttpLogSecrets::headerForLog(name, static_cast<string>(header.getValue())) + "\r\n"
         );
 
         const auto &header_key = header.getKey();
