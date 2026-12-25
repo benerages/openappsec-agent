@@ -137,7 +137,7 @@ if [ -n "$http3" ]; then
   done
 fi
 # without it, the handler needs 15 to 25 % more CPU with the allocator of Alpine
-docker exec "$name-agent" sh -c 'for p in $(pidof cp-nano-http-transaction-handler); do grep -q libjemalloc "/proc/$p/maps" || exit 1; done' \
+docker exec "$name-agent" sh -c 'pids=$(pidof cp-nano-http-transaction-handler) || exit 1; for p in $pids; do grep -q libjemalloc "/proc/$p/maps" || exit 1; done' \
   || { echo "the HTTP transaction handler does not use jemalloc"; exit 1; }
 docker exec "$name-agent" open-appsec-ctl --status | grep -E "^(Version|AI model|Policy load)"
 echo "attacks are blocked, harmless requests get through"
