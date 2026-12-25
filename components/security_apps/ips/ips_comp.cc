@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "ips_comp.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include "config.h"
 #include "virtual_modifiers.h"
 #include "helper.h"
+#include "http_log_secrets.h"
 #include "ips_common_types.h"
 #include "nano_attachment_common.h"
 
@@ -181,12 +183,16 @@ public:
         auto max_size = getConfigurationWithDefault<uint>(1536, "IPS", "Max Field Size");
 
         // Add request header for log
+        const string header_name = static_cast<string>(event.getKey());
+        Buffer header_for_log(
+            header_name + ": " + HttpLogSecrets::headerForLog(header_name, static_cast<string>(event.getValue()))
+        );
         auto maybe_req_headers_for_log = ips_state.getTransactionData(IPSCommonTypes::requests_header_for_log);
         if (!maybe_req_headers_for_log.ok()) {
-            ips_state.setTransactionData(IPSCommonTypes::requests_header_for_log, header_value);
-        } else if ((maybe_req_headers_for_log.unpack()).size() + log_sep.size() + header_value.size() < max_size) {
+            ips_state.setTransactionData(IPSCommonTypes::requests_header_for_log, header_for_log);
+        } else if ((maybe_req_headers_for_log.unpack()).size() + log_sep.size() + header_for_log.size() < max_size) {
             Buffer request_headers_for_log = maybe_req_headers_for_log.unpack() + log_sep;
-            request_headers_for_log += header_value;
+            request_headers_for_log += header_for_log;
             ips_state.setTransactionData(IPSCommonTypes::requests_header_for_log, request_headers_for_log);
         }
 

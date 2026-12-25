@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "Waf2Engine.h"
+#include "http_log_secrets.h"
 #include "WaapOverrideFunctor.h"
 #include <boost/uuid/uuid.hpp>            // uuid class
 #include <boost/uuid/uuid_generators.hpp> // uuid generators
@@ -94,7 +95,7 @@ const std::string Waf2Transaction::logHeadersStr() const
     for (auto hdr : hdrs_map)
     {
         std::string hdrName = hdr.first;
-        std::string hdrValue = hdr.second.substr(0, LOG_HEADER_MAX_LENGTH);
+        std::string hdrValue = HttpLogSecrets::headerForLog(hdr.first, hdr.second).substr(0, LOG_HEADER_MAX_LENGTH);
         hdrsLog.push_back(hdrName + ": " + hdrValue);
     }
 

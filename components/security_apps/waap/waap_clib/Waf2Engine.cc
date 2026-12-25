@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "Waf2Engine.h"
+#include "http_log_secrets.h"
 #include "waap.h"
 #include "WaapAssetState.h"
 #include "CidrMatch.h"
@@ -1667,14 +1668,15 @@ void Waf2Transaction::appendCommonLogFields(LogGen& waapLog,
         waapLog << LogField("httpUriPath", httpUriPath, LogFieldOption::XORANDB64);
     }
     if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webUrlQuery) || decision->shouldForceLog()) {
-        std::string uriQuery = m_uriQuery;
+        std::string uriQuery = HttpLogSecrets::queryForLog(m_uriQuery);
         if (uriQuery.length() > MAX_LOG_FIELD_SIZE)
         {
             uriQuery.resize(MAX_LOG_FIELD_SIZE);
         }
         waapLog << LogField("httpUriQuery", uriQuery, LogFieldOption::XORANDB64);
     }
-    if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webHeaders) || decision->shouldForceLog()) {
+    // unlike the path and the query, not because of an exception: only if the policy asks for them
+    if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webHeaders)) {
         waapLog << LogField("httpRequestHeaders", logHeadersStr(), LogFieldOption::XORANDB64);
     }
     // Log http response code if it is known

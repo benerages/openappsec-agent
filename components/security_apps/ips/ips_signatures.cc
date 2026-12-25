@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "ips_signatures.h"
 
 #include <sstream>
@@ -15,6 +16,7 @@
 #include "ips_entry.h"
 #include "ips_metric.h"
 #include "ips_common_types.h"
+#include "http_log_secrets.h"
 
 USE_DEBUG_FLAG(D_IPS);
 
@@ -560,11 +562,15 @@ void SignatureAndAction::sendLog(
     if (trigger.isWebLogFieldActive(url_query)) {
         auto query = env->get<Buffer>("HTTP_QUERY_DECODED");
         if (query.ok()) {
-            log << LogField("httpUriQuery", getSubString(query, max_size), LogFieldOption::XORANDB64);
+            log << LogField(
+                "httpUriQuery",
+                HttpLogSecrets::queryForLog(static_cast<string>(query.unpack())).substr(0, max_size),
+                LogFieldOption::XORANDB64
+            );
         } else {
             auto transaction_query = env->get<string>(HttpTransactionData::uri_query_decoded);
             if (transaction_query.ok()) {
-                log << LogField("httpUriQuery", transaction_query.unpack());
+                log << LogField("httpUriQuery", HttpLogSecrets::queryForLog(transaction_query.unpack()));
             }
         }
     }
