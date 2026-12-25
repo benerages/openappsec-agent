@@ -11,7 +11,7 @@ ARG ALPINE=3.24
 FROM docker.io/library/alpine:${ALPINE} AS build
 RUN apk add --no-cache bash git cmake make g++ linux-headers python3 pkgconf coreutils tar gzip \
     boost-dev openssl-dev pcre2-dev libxml2-dev gtest-dev curl-dev hiredis-dev redis \
-    libmaxminddb-dev yq brotli-dev zlib-dev
+    libmaxminddb-dev yq brotli-dev zlib-dev jemalloc-dev
 WORKDIR /src
 COPY . .
 # shown by open-appsec-ctl --status and in the events

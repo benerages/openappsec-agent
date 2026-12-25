@@ -65,3 +65,9 @@ The License is available at https://github.com/GNOME/libxml2/blob/master/Copyrig
 The PCRE library is a set of functions that implement regular expression pattern matching using the same syntax and semantics as Perl 5. PCRE has its own native API, as well as a set of wrapper functions that correspond to the POSIX regular expression API.
 The source is available at https://github.com/luvit/pcre2
 The License is available at https://github.com/luvit/pcre2/blob/master/LICENCE
+
+
+13. jemalloc
+A general purpose memory allocator that emphasizes fragmentation avoidance and scalable concurrency support.
+The source is available at https://github.com/jemalloc/jemalloc
+The License is available at https://github.com/jemalloc/jemalloc/blob/dev/COPYING

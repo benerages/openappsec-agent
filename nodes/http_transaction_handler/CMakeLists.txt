@@ -5,6 +5,17 @@ link_directories(${CMAKE_BINARY_DIR}/attachments/nginx/nginx_attachment_util)
 
 add_executable(cp-nano-http-transaction-handler main.cc)
 
+# The allocator of musl is slow for the many short strings of an inspection. jemalloc replaces it if it is installed.
+# only the shared library: a static one would replace just some of the functions
+find_library(JEMALLOC_LIBRARY NAMES libjemalloc.so)
+if(JEMALLOC_LIBRARY)
+	message(STATUS "HTTP transaction handler uses ${JEMALLOC_LIBRARY}")
+	# nothing calls it by name, so the linker must be told to keep it
+	target_link_libraries(cp-nano-http-transaction-handler -Wl,--push-state,--no-as-needed ${JEMALLOC_LIBRARY} -Wl,--pop-state)
+	file(GLOB JEMALLOC_FILES "${JEMALLOC_LIBRARY}*")
+	install(FILES ${JEMALLOC_FILES} DESTINATION http_transaction_handler_service/lib)
+endif()
+
 target_link_libraries(cp-nano-http-transaction-handler
 	-Wl,--start-group
 	${COMMON_LIBRARIES}
