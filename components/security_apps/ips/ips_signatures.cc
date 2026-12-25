@@ -404,13 +404,21 @@ SignatureAndAction::matchSilent(const Buffer &sample) const
 
     auto path  = env->get<Buffer>("HTTP_PATH_DECODED");
     if (path.ok()) {
-        log << LogField("httpUriPath", getSubString(path, 1536), LogFieldOption::XORANDB64);
+        log << LogField(
+            "httpUriPath",
+            HttpLogSecrets::urlForLog(static_cast<string>(path.unpack())).substr(0, 1536),
+            LogFieldOption::XORANDB64
+        );
     } else {
         auto transaction_path = env->get<string>(HttpTransactionData::uri_path_decoded);
         if (transaction_path.ok()) {
             auto uri_path = transaction_path.unpack();
             auto question_mark = uri_path.find('?');
-            log << LogField("httpUriPath", uri_path.substr(0, question_mark), LogFieldOption::XORANDB64);
+            log << LogField(
+                "httpUriPath",
+                HttpLogSecrets::urlForLog(uri_path.substr(0, question_mark)),
+                LogFieldOption::XORANDB64
+            );
         }
     }
 
@@ -532,7 +540,7 @@ void SignatureAndAction::sendLog(
 
     auto source_identifier = env->get<string>(HttpTransactionData::source_identifier);
     if (source_identifier.ok()) {
-        log << LogField("httpSourceId", static_cast<string>(source_identifier.unpack()));
+        log << LogField("httpSourceId", HttpLogSecrets::sourceIdentifierForLog(env, source_identifier.unpack()));
     }
 
     auto req_header = ips_state.getTransactionData(IPSCommonTypes::requests_header_for_log);
@@ -549,13 +557,21 @@ void SignatureAndAction::sendLog(
     if (trigger.isWebLogFieldActive(url_path)) {
         auto path  = env->get<Buffer>("HTTP_PATH_DECODED");
         if (path.ok()) {
-            log << LogField("httpUriPath", getSubString(path, max_size), LogFieldOption::XORANDB64);
+            log << LogField(
+                "httpUriPath",
+                HttpLogSecrets::urlForLog(static_cast<string>(path.unpack())).substr(0, max_size),
+                LogFieldOption::XORANDB64
+            );
         } else {
             auto transaction_path = env->get<string>(HttpTransactionData::uri_path_decoded);
             if (transaction_path.ok()) {
                 auto uri_path = transaction_path.unpack();
                 auto question_mark = uri_path.find('?');
-                log << LogField("httpUriPath", uri_path.substr(0, question_mark), LogFieldOption::XORANDB64);
+                log << LogField(
+                    "httpUriPath",
+                    HttpLogSecrets::urlForLog(uri_path.substr(0, question_mark)),
+                    LogFieldOption::XORANDB64
+                );
             }
         }
     }

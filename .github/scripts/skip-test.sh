@@ -23,7 +23,7 @@ policies:
     exceptions: [edit, whole, word, address, closed, open]}
   specific-rules:
     - {host: headers.example.com, mode: prevent-learn, practices: [webapp], triggers: [headers],
-       custom-response: forbidden, exceptions: [address]}
+       custom-response: forbidden, exceptions: [address], source-identifiers: session}
 practices:
   - {name: webapp, web-attacks: {minimum-confidence: high, override-mode: prevent-learn}}
 log-triggers:
@@ -32,6 +32,8 @@ log-triggers:
   - {name: headers, appsec-logging: {detect-events: true, prevent-events: true, all-web-requests: true},
      extended-logging: {url-path: true, url-query: true, http-headers: true},
      log-destination: {cloud: false, stdout: {format: json}}}
+source-identifiers:
+  - {name: session, identifiers: [{sourceIdentifier: cookie, value: [session]}]}
 custom-responses:
   - {name: forbidden, mode: response-code-only, http-response-code: 403}
 exceptions:
@@ -160,26 +162,36 @@ for host in $a headers.example.com; do
   curl -s -m 5 -o /dev/null -H "Host: $host" -H "X-Test-Address: 203.0.113.9" -H "Authorization: Bearer $secret" \
     -H "Cookie: theme=dark; session=$secret" -H "X-CSRF-Token: $secret" -H "X-Plain: visible" \
     "http://$address/credentials?auth=$secret&page=2&access_token=$secret" || true
+  curl -s -m 5 -o /dev/null -H "Host: $host" -H "X-Test-Address: 203.0.113.9" \
+    "http://$address/credentials;v?auth=$secret&page=2" || true
 done
-credentials() { docker logs "$name-agent" 2>&1 | grep -F '"httpUriPath": "/credentials"' | grep -F "\"httpHostName\": \"$1\""; }
+credentials() { docker logs "$name-agent" 2>&1 | grep -F "\"httpUriPath\": \"/credentials$2" | grep -F "\"httpHostName\": \"$1\""; }
 for host in $a headers.example.com; do
   i=0
-  until [ -n "$(credentials "$host")" ]; do
+  until [ -n "$(credentials "$host" '"')" ] && [ -n "$(credentials "$host" ';')" ]; do
     i=$((i + 1)); [ "$i" -lt 30 ] || { echo "the request with credentials to $host is not in the log"; exit 1; }
     sleep 1
   done
 done
 if docker logs "$name-agent" 2>&1 | grep -qF "$secret"; then echo "credentials are in the log"; failed=1; fi
-case $(credentials $a) in
+case $(credentials $a '"') in
   *httpRequestHeaders*) echo "the headers are in the log although the policy does not ask for them"; failed=1 ;;
 esac
-case $(credentials headers.example.com) in
+case $(credentials headers.example.com '"') in
   *'authorization: ***'*'cookie: ***'*'x-csrf-token: ***'*'x-plain: visible'*) ;;
-  *) echo "the headers the policy asks for are not in the log: $(credentials headers.example.com)"; failed=1 ;;
+  *) echo "the headers the policy asks for are not in the log: $(credentials headers.example.com '"')"; failed=1 ;;
 esac
-case $(credentials $a) in
+case $(credentials $a '"') in
   *'"httpUriQuery": "auth=***&page=2&access_token=***"'*) ;;
   *) echo "the query is not in the log as expected"; failed=1 ;;
+esac
+case $(credentials $a ';') in
+  *'"httpUriPath": "/credentials;v?auth=***&page=2"'*) ;;
+  *) echo "the path is not in the log as expected"; failed=1 ;;
+esac
+case $(credentials headers.example.com '"') in
+  *'"httpSourceId": "***"'*) ;;
+  *) echo "the source of the request is not in the log as expected"; failed=1 ;;
 esac
 [ "$failed" = 0 ] && echo "skipped parameters are left out, and only those; no credentials are in the log"
 exit "$failed"

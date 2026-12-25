@@ -1644,7 +1644,7 @@ void Waf2Transaction::appendCommonLogFields(LogGen& waapLog,
         waapLog << LogField("proxyIP", static_cast<std::string>(proxy_ip.unpack()));
     }
     waapLog << LogField("sourceIP", m_remote_addr);
-    waapLog << LogField("httpSourceId", m_source_identifier);
+    waapLog << LogField("httpSourceId", HttpLogSecrets::sourceIdentifierForLog(env, m_source_identifier));
     if (getProfileAgentSettingWithDefault<bool>(false, "agent.saasProfile.ignoreSourceIP")){
         dbgTrace(D_WAAP) << "ignoring remote port in nexus log";
     } else {
@@ -1658,7 +1658,7 @@ void Waf2Transaction::appendCommonLogFields(LogGen& waapLog,
     const auto& decision = m_waapDecision.getDecision(practiceType);
     bool send_extended_log = shouldSendExtendedLog(triggerLog, practiceType);
     if (triggerLog.isWebLogFieldActive(LogTriggerConf::WebLogFields::webUrlPath) || decision->shouldForceLog()) {
-        std::string httpUriPath = m_uriPath;
+        std::string httpUriPath = HttpLogSecrets::urlForLog(m_uriPath);
 
         if (httpUriPath.length() > MAX_LOG_FIELD_SIZE)
         {

@@ -1,5 +1,8 @@
 #include "http_log_secrets.h"
 
+#include <chrono>
+#include <string>
+
 #include "cptest.h"
 
 using namespace std;
@@ -10,7 +13,8 @@ TEST(HttpLogSecrets, HeadersWithCredentials)
     for (const char *name : {
         "authorization", "Authorization", "Proxy-Authorization", "cookie", "Set-Cookie", "x-api-key", "X-ApiKey",
         "x-csrf-token", "Private-Token", "X-Vault-Token", "CF-Access-Client-Secret", "Cf-Access-Jwt-Assertion",
-        "X-Auth-Key", "X-Auth-Password", "X-Session-Id", "x-amz-credential"
+        "X-Auth-Key", "X-Auth-Password", "X-Session-Id", "x-amz-credential",
+        "X-Auth", "X-API_Key", "X-Authentication"
     }) {
         EXPECT_EQ(HttpLogSecrets::headerForLog(name, "abc"), "***") << name;
     }
@@ -19,7 +23,8 @@ TEST(HttpLogSecrets, HeadersWithCredentials)
 TEST(HttpLogSecrets, OtherHeadersStay)
 {
     for (const char *name : {
-        "host", ":authority", "user-agent", "x-forwarded-for", "referer", "content-type", "sec-websocket-key", "accept"
+        "host", ":authority", "x-author", "user-agent", "x-forwarded-for", "referer", "content-type", "sec-websocket-key",
+        "accept"
     }) {
         EXPECT_EQ(HttpLogSecrets::headerForLog(name, "abc"), "abc") << name;
     }
@@ -38,4 +43,50 @@ TEST(HttpLogSecrets, Query)
     EXPECT_EQ(HttpLogSecrets::queryForLog("auth=QmFz=&a=1&Access_Token=x"), "auth=***&a=1&Access_Token=***");
     EXPECT_EQ(HttpLogSecrets::queryForLog("author=me&tokens=3&page_token"), "author=me&tokens=3&page_token");
     EXPECT_EQ(HttpLogSecrets::queryForLog("password=&token"), "password=***&token");
+}
+
+TEST(HttpLogSecrets, NamesOfParameters)
+{
+    for (const char *name : {
+        "%61uth", "access%5ftoken", "access-token", "token[]", "auth[0]", "user[password]", "user%5Bpassword%5D",
+        "user.password", "jsessionid", "PHPSESSID", "sid", "csrf_token", "csrfmiddlewaretoken", "X-Amz-Signature", "sig",
+        "X-Amz-Security-Token", "client-secret", "x-api-key", "pwd"
+    }) {
+        EXPECT_EQ(HttpLogSecrets::queryForLog(string(name) + "=abc&b=1"), string(name) + "=***&b=1") << name;
+    }
+    for (const char *name : {"author", "tokens", "sidebar", "design", "session_count", "%", "%4", "%zz", "[", "a[b"}) {
+        EXPECT_EQ(HttpLogSecrets::queryForLog(string(name) + "=abc"), string(name) + "=abc") << name;
+    }
+}
+
+TEST(HttpLogSecrets, OtherSeparators)
+{
+    EXPECT_EQ(HttpLogSecrets::queryForLog("page=1;auth=x&b=2"), "page=1;auth=***&b=2");
+    EXPECT_EQ(HttpLogSecrets::queryForLog("v=1?auth=x"), "v=1?auth=***");
+    // these characters may be part of the value
+    EXPECT_EQ(HttpLogSecrets::queryForLog("auth=x;y?z&b=2"), "auth=***&b=2");
+    EXPECT_EQ(HttpLogSecrets::queryForLog("a=1;b=2?c&&;d"), "a=1;b=2?c&&;d");
+}
+
+TEST(HttpLogSecrets, Urls)
+{
+    EXPECT_EQ(HttpLogSecrets::urlForLog("/a/token=b"), "/a/token=b");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("/a;b?auth=x"), "/a;b?auth=***");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("/a;jsessionid=x?b=1&c=2"), "/a;jsessionid=***&c=2");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("/a?b=1#access_token=x&c=2"), "/a?b=1#access_token=***&c=2");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("https://me:x@y@a.b/c@d"), "https://***@a.b/c@d");
+    EXPECT_EQ(HttpLogSecrets::queryForLog("next=https://me:x@a.b/c&d=1"), "next=https://***@a.b/c&d=1");
+    EXPECT_EQ(HttpLogSecrets::headerForLog("referer", "https://me:x@a.b/c"), "https://***@a.b/c");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("https://a.b/c@d ://"), "https://a.b/c@d ://");
+}
+
+TEST(HttpLogSecrets, LongInputTakesLinearTime)
+{
+    for (const char *piece : {"&", ";", "?", "://", "://a@", "a=", "%", "["}) {
+        string text;
+        while (text.size() < 4000000) text += piece;
+        const auto start = chrono::steady_clock::now();
+        HttpLogSecrets::queryForLog(text);
+        EXPECT_LT(chrono::steady_clock::now() - start, chrono::seconds(10)) << piece;
+    }
 }

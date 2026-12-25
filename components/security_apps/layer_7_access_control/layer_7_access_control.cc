@@ -369,7 +369,8 @@ Layer7AccessControl::Impl::genLogField(const string &log_key, const string &env_
     auto value = i_env->get<string>(env_key);
     if (!value.ok()) return value.passErr();
     if (log_key == "httpUriQuery") return LogField(log_key, HttpLogSecrets::queryForLog(*value));
-    if (env_key == HttpTransactionData::uri_ctx) return LogField(log_key, HttpLogSecrets::headerForLog("", *value));
+    if (log_key == "httpUriPath") return LogField(log_key, HttpLogSecrets::urlForLog(*value));
+    if (log_key == "httpSourceId") return LogField(log_key, HttpLogSecrets::sourceIdentifierForLog(i_env, *value));
     return LogField(log_key, *value);
 }
 

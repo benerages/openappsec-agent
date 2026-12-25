@@ -1,3 +1,4 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 // Copyright (C) 2022 Check Point Software Technologies Ltd. All rights reserved.
 
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,6 +13,7 @@
 // limitations under the License.
 
 #include "user_identifiers_config.h"
+#include "http_log_secrets.h"
 
 #include "buffer.h"
 #include "nginx_attachment.h"
@@ -359,7 +361,11 @@ UsersAllIdentifiersConfig::setCustomHeaderToOpaqueCtx(const HttpHeader &header) 
         dbgDebug(D_NGINX_ATTACHMENT_PARSER) << "Can't get the transaction table";
         return;
     }
-    i_transaction_table->getState<NginxAttachmentOpaque>().setSourceIdentifier(header.getKey(), header.getValue());
+    i_transaction_table->getState<NginxAttachmentOpaque>().setSourceIdentifier(
+        header.getKey(),
+        header.getValue(),
+        HttpLogSecrets::isSecretHeader(header.getKey())
+    );
     dbgDebug(D_NGINX_ATTACHMENT_PARSER)
         << "Added source identifir to custom header: "
         <<  static_cast<string>(header.getValue());
@@ -465,7 +471,7 @@ UsersAllIdentifiersConfig::setCookieValuesToOpaqueCtx(const HttpHeader &header) 
                 return;
             }
             NginxAttachmentOpaque &opaque = i_transaction_table->getState<NginxAttachmentOpaque>();
-            opaque.setSourceIdentifier(header.getKey(), value);
+            opaque.setSourceIdentifier(header.getKey(), value, key != oauth); // that one is the name of the user
             return;
         }
     }

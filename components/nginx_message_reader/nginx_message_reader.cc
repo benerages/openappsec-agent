@@ -1,4 +1,6 @@
+// Changed in the fork benerages/openappsec-agent, see README.md.
 #include "nginx_message_reader.h"
+#include "http_log_secrets.h"
 
 #include <string>
 #include <boost/regex.hpp>
@@ -389,6 +391,12 @@ private:
         return log.find("incidentLog") != string::npos;
     }
 
+    static string
+    valueForLog(const EnumArray<LogInfo, string> &log_info, LogInfo field)
+    {
+        return field == LogInfo::URI ? HttpLogSecrets::urlForLog(log_info[field]) : log_info[field];
+    }
+
     bool
     sendNotification(const EnumArray<LogInfo, string> &log_info)
     {
@@ -432,7 +440,7 @@ private:
             }
 
             if (field != LogInfo::DESTINATION_PORT && field != LogInfo::SOURCE_PORT) {
-                log << LogField(string_field.unpack(), log_info[field]);
+                log << LogField(string_field.unpack(), valueForLog(log_info, field));
                 continue;
             }
 
@@ -563,7 +571,7 @@ private:
             }
 
             if (field != LogInfo::DESTINATION_PORT) {
-                log << LogField(string_field.unpack(), log_info[field]);
+                log << LogField(string_field.unpack(), valueForLog(log_info, field));
                 continue;
             }
 
@@ -692,7 +700,7 @@ private:
                 field == LogInfo::RESPONSE_CODE
             ) {
                 if (!log_info[field].empty()) {
-                    log << LogField(string_field.unpack(), log_info[field]);
+                    log << LogField(string_field.unpack(), valueForLog(log_info, field));
                     continue;
                 }
             }
