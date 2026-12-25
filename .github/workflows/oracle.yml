@@ -1,0 +1,91 @@
+name: Oracle
+
+# Builds request_oracle, a tool for tests that prints what the engine finds in single values, on both architectures and
+# compares their answers to artificial inputs. The answers stay as artifacts of the run.
+on:
+  push:
+    branches: [request-oracle]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TOOL: components/security_apps/waap/waap_clib/waap_clib_ut
+
+jobs:
+  answers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's Docker Hub login is sometimes refused; the image needed here is public.
+      - run: docker logout
+      # The same Alpine release and packages as the build stage of docker/Dockerfile.
+      - name: Prepare the build
+        run: |
+          mkdir answers
+          docker run -d --name build -v "$PWD:/repo:ro" -v "$PWD/answers:/answers" -w /src alpine:3.24 sleep infinity
+          docker exec build apk add --no-cache bash git cmake make g++ linux-headers python3 pkgconf \
+            coreutils tar gzip boost-dev openssl-dev pcre2-dev libxml2-dev gtest-dev curl-dev hiredis-dev redis \
+            libmaxminddb-dev yq brotli-dev zlib-dev jemalloc-dev
+          docker exec build sh -c 'cp -r /repo/. /src'
+      # The two libraries first: the engine needs them, but the build does not know it.
+      - name: Build
+        run: |
+          docker exec build sh -ec '
+            cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DREQUEST_ORACLE=ON .
+            make -j"$(nproc)" graphqlparser shmem_ipc
+            make -j"$(nproc)" request_oracle
+          '
+      - name: Tests
+        run: docker exec build ctest -R request_oracle_ut --output-on-failure --timeout 600
+      - name: Answers to artificial inputs
+        run: |
+          docker exec build sh -ec '
+            mkdir /tmp/inputs
+            "$1"/request_oracle_inputs.py make /tmp/inputs
+            for mode in decoder apply function; do
+              "$1"/request_oracle --data components/security_apps/waap/resources --mode "$mode" \
+                < /tmp/inputs/"$mode".jsonl > /answers/"$mode".jsonl
+              if grep -q "\"error\":\"" /answers/"$mode".jsonl; then
+                echo "$mode: an input has no answer"
+                exit 1
+              fi
+            done
+          ' sh "$TOOL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: answers-${{ matrix.arch }}
+          path: answers/*.jsonl
+          if-no-files-found: error
+          retention-days: 30
+
+  compare:
+    needs: answers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Fails if there is a difference that has no known reason.
+      - name: Compare the architectures
+        run: |
+          mkdir inputs
+          "$TOOL"/request_oracle_inputs.py make inputs
+          "$TOOL"/request_oracle_inputs.py compare inputs answers-amd64 answers-arm64
