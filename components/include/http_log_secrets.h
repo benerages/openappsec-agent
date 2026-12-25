@@ -90,9 +90,9 @@ isSecretParameter(const std::string &name)
     return false;
 }
 
-// "https://user:password@host"
+// "https://user:password@host"; within a query, "&" ends the address
 inline std::string
-withoutUserinfo(const std::string &text)
+withoutUserinfo(const std::string &text, bool in_query)
 {
     std::string result;
     result.reserve(text.size());
@@ -103,13 +103,14 @@ withoutUserinfo(const std::string &text)
         size_t at = std::string::npos;
         size_t i = found;
         for (; i < text.size() && ends.find(text[i]) == std::string::npos; i++) {
+            if (in_query && text[i] == '&') break;
             if (text[i] == '@') at = i;
         }
         if (at != std::string::npos) {
             result.append(text, copied, found - copied).append(masked);
             copied = at;
         }
-        found = i;
+        found = i > found && text[i - 1] == ':' ? i - 1 : i; // it may belong to the next "://"
     }
     return result.append(text, copied, std::string::npos);
 }
@@ -152,15 +153,16 @@ parametersForLog(const std::string &text, size_t start)
 inline std::string
 queryForLog(const std::string &query)
 {
-    return parametersForLog(withoutUserinfo(query), 0);
+    return parametersForLog(withoutUserinfo(query, true), 0);
 }
 
-// A URL or its path; parameters are what follows the first "?" or ";"
+// A URL or its path; parameters are what follows the first "?", ";" or "#"
 inline std::string
 urlForLog(const std::string &url)
 {
-    const std::string text = withoutUserinfo(url);
-    const size_t start = text.find_first_of("?;");
+    const size_t query = std::min(url.find_first_of("?#"), url.size());
+    const std::string text = withoutUserinfo(url.substr(0, query), false) + withoutUserinfo(url.substr(query), true);
+    const size_t start = text.find_first_of("?;#");
     return start == std::string::npos ? text : parametersForLog(text, start + 1);
 }
 

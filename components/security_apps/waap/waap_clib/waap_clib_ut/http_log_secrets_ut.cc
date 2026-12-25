@@ -23,7 +23,7 @@ TEST(HttpLogSecrets, HeadersWithCredentials)
 TEST(HttpLogSecrets, OtherHeadersStay)
 {
     for (const char *name : {
-        "host", ":authority", "x-author", "user-agent", "x-forwarded-for", "referer", "content-type", "sec-websocket-key",
+        "host", ":authority", "x-author", "foo-x-auth", "user-agent", "x-forwarded-for", "referer", "content-type", "sec-websocket-key",
         "accept"
     }) {
         EXPECT_EQ(HttpLogSecrets::headerForLog(name, "abc"), "abc") << name;
@@ -50,7 +50,7 @@ TEST(HttpLogSecrets, NamesOfParameters)
     for (const char *name : {
         "%61uth", "access%5ftoken", "access-token", "token[]", "auth[0]", "user[password]", "user%5Bpassword%5D",
         "user.password", "jsessionid", "PHPSESSID", "sid", "csrf_token", "csrfmiddlewaretoken", "X-Amz-Signature", "sig",
-        "X-Amz-Security-Token", "client-secret", "x-api-key", "pwd"
+        "X-Amz-Security-Token", "client-secret", "x-api-key", "pwd", "a%2bauth", "auth%2b1"
     }) {
         EXPECT_EQ(HttpLogSecrets::queryForLog(string(name) + "=abc&b=1"), string(name) + "=***&b=1") << name;
     }
@@ -78,6 +78,15 @@ TEST(HttpLogSecrets, Urls)
     EXPECT_EQ(HttpLogSecrets::queryForLog("next=https://me:x@a.b/c&d=1"), "next=https://***@a.b/c&d=1");
     EXPECT_EQ(HttpLogSecrets::headerForLog("referer", "https://me:x@a.b/c"), "https://***@a.b/c");
     EXPECT_EQ(HttpLogSecrets::urlForLog("https://a.b/c@d ://"), "https://a.b/c@d ://");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("/a#access_token=x&b=1"), "/a#access_token=***&b=1");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("http://a://me:x@b/c"), "http://a://***@b/c");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("https://me:x&y;z@a.b/c"), "https://***@a.b/c");
+    EXPECT_EQ(
+        HttpLogSecrets::queryForLog("a=http://a.b&next=https://me:x@c.d/e"),
+        "a=http://a.b&next=https://***@c.d/e"
+    );
+    EXPECT_EQ(HttpLogSecrets::queryForLog("a=http://a.b&email=me@c.d"), "a=http://a.b&email=me@c.d");
+    EXPECT_EQ(HttpLogSecrets::urlForLog("/a?a=http://a.b&email=me@c.d"), "/a?a=http://a.b&email=me@c.d");
 }
 
 TEST(HttpLogSecrets, LongInputTakesLinearTime)
