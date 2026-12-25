@@ -6,8 +6,8 @@ add_unit_test(
     "waap_clib;generic_rulebase;generic_rulebase_evaluators;ip_utilities;connkey;nginx_attachment;http_transaction_data;pm;pcre2-8;crypto"
 )
 
-# A tool for tests that prints what the engine finds in requests and in single values, see request_oracle.cc. It is not part of the
-# normal build and never of the packages.
+# A tool for tests that prints what the engine finds in requests and in single values, see request_oracle.cc.
+# It is not part of the normal build and never of the packages.
 option(REQUEST_ORACLE "Build request_oracle" OFF)
 if(REQUEST_ORACLE)
     add_executable(
