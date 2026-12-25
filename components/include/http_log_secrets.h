@@ -36,7 +36,7 @@ isSecretHeader(const std::string &name)
 {
     static const char * const parts[] = { // in names with "-" instead of "_"
         "authorization", "authentication", "cookie", "token", "secret", "password", "passwd", "api-key", "apikey",
-        "x-auth-", "session", "jwt", "credential"
+        "x-auth-", "session", "jwt", "credential", "csrf", "xsrf", "access-key", "subscription-key", "functions-key"
     };
     std::string lower = lowercase(name);
     std::replace(lower.begin(), lower.end(), '_', '-');
@@ -53,7 +53,8 @@ isSecretParameter(const std::string &name)
         "auth", "authorization", "jwt", "session", "sid", "sig", "pass", "pwd"
     };
     static const char * const ends[] = {
-        "token", "password", "passwd", "secret", "signature", "sessionid", "session_id", "sessid", "api_key", "apikey"
+        "token", "secret", "signature", "sessionid", "session_id", "sessid", "api_key", "apikey", "csrf", "xsrf",
+        "secret_key", "secretkey", "access_key", "accesskey", "client_assertion"
     };
 
     std::string text;
@@ -78,6 +79,7 @@ isSecretParameter(const std::string &name)
         if (separators.find(text[i]) == std::string::npos) continue;
         const std::string part = text.substr(start, i - start);
         start = i + 1;
+        if (part.find("password") != std::string::npos || part.find("passwd") != std::string::npos) return true;
         if (std::any_of(std::begin(names), std::end(names), [&part] (const char *known) { return part == known; })) {
             return true;
         }
@@ -164,6 +166,22 @@ urlForLog(const std::string &url)
     const std::string text = withoutUserinfo(url.substr(0, query), false) + withoutUserinfo(url.substr(query), true);
     const size_t start = text.find_first_of("?;#");
     return start == std::string::npos ? text : parametersForLog(text, start + 1);
+}
+
+// A message with addresses in it, such as a line of the error log of nginx
+inline std::string
+messageForLog(const std::string &message)
+{
+    static const std::string separators(" \t\r\n\v\f\"");
+    std::string result;
+    result.reserve(message.size());
+    for (size_t start = 0; start < message.size();) {
+        const size_t end = std::min(message.find_first_of(separators, start), message.size());
+        result += urlForLog(message.substr(start, end - start));
+        if (end < message.size()) result += message[end];
+        start = end + 1;
+    }
+    return result;
 }
 
 inline std::string

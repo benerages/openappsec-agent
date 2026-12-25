@@ -14,7 +14,8 @@ TEST(HttpLogSecrets, HeadersWithCredentials)
         "authorization", "Authorization", "Proxy-Authorization", "cookie", "Set-Cookie", "x-api-key", "X-ApiKey",
         "x-csrf-token", "Private-Token", "X-Vault-Token", "CF-Access-Client-Secret", "Cf-Access-Jwt-Assertion",
         "X-Auth-Key", "X-Auth-Password", "X-Session-Id", "x-amz-credential",
-        "X-Auth", "X-API_Key", "X-Authentication"
+        "X-Auth", "X-API_Key", "X-Authentication", "X-CSRF", "X-XSRF", "Ocp-Apim-Subscription-Key", "x-functions-key",
+        "X-Access-Key"
     }) {
         EXPECT_EQ(HttpLogSecrets::headerForLog(name, "abc"), "***") << name;
     }
@@ -50,7 +51,8 @@ TEST(HttpLogSecrets, NamesOfParameters)
     for (const char *name : {
         "%61uth", "access%5ftoken", "access-token", "token[]", "auth[0]", "user[password]", "user%5Bpassword%5D",
         "user.password", "jsessionid", "PHPSESSID", "sid", "csrf_token", "csrfmiddlewaretoken", "X-Amz-Signature", "sig",
-        "X-Amz-Security-Token", "client-secret", "x-api-key", "pwd", "a%2bauth", "auth%2b1"
+        "X-Amz-Security-Token", "client-secret", "x-api-key", "pwd", "a%2bauth", "auth%2b1", "_csrf", "XSRF",
+        "password_confirmation", "password1", "secretKey", "secret_key", "access-key", "client_assertion"
     }) {
         EXPECT_EQ(HttpLogSecrets::queryForLog(string(name) + "=abc&b=1"), string(name) + "=***&b=1") << name;
     }
@@ -87,6 +89,17 @@ TEST(HttpLogSecrets, Urls)
     );
     EXPECT_EQ(HttpLogSecrets::queryForLog("a=http://a.b&email=me@c.d"), "a=http://a.b&email=me@c.d");
     EXPECT_EQ(HttpLogSecrets::urlForLog("/a?a=http://a.b&email=me@c.d"), "/a?a=http://a.b&email=me@c.d");
+}
+
+TEST(HttpLogSecrets, Messages)
+{
+    EXPECT_EQ(
+        HttpLogSecrets::messageForLog(
+            "limiting requests, request: \"GET /a?auth=x HTTP/1.1\", referrer: \"https://a.b/?sid=x\""
+        ),
+        "limiting requests, request: \"GET /a?auth=*** HTTP/1.1\", referrer: \"https://a.b/?sid=***\""
+    );
+    EXPECT_EQ(HttpLogSecrets::messageForLog(" a  \"b\" "), " a  \"b\" ");
 }
 
 TEST(HttpLogSecrets, LongInputTakesLinearTime)

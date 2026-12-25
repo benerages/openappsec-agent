@@ -165,6 +165,9 @@ for host in $a headers.example.com; do
   curl -s -m 5 -o /dev/null -H "Host: $host" -H "X-Test-Address: 203.0.113.9" \
     "http://$address/credentials;v?auth=$secret&page=2" || true
 done
+# the address in this header is what the agent uses here, also if a cookie follows
+curl -s -m 5 -o /dev/null -H "Host: headers.example.com" -H "X-Test-Address: 203.0.113.9" \
+  -H "X-Forwarded-For: 198.51.100.77" -H "Cookie: session=$secret" "http://$address/credentials/forwarded" || true
 credentials() { docker logs "$name-agent" 2>&1 | grep -F "\"httpUriPath\": \"/credentials$2" | grep -F "\"httpHostName\": \"$1\""; }
 for host in $a headers.example.com; do
   i=0
@@ -173,6 +176,15 @@ for host in $a headers.example.com; do
     sleep 1
   done
 done
+i=0
+until [ -n "$(credentials headers.example.com /forwarded)" ]; do
+  i=$((i + 1)); [ "$i" -lt 30 ] || { echo "the forwarded request is not in the log"; exit 1; }
+  sleep 1
+done
+case $(credentials headers.example.com /forwarded) in
+  *'"httpSourceId": "198.51.100.77"'*) ;;
+  *) echo "the address of a forwarded request is not in the log"; failed=1 ;;
+esac
 if docker logs "$name-agent" 2>&1 | grep -qF "$secret"; then echo "credentials are in the log"; failed=1; fi
 case $(credentials $a '"') in
   *httpRequestHeaders*) echo "the headers are in the log although the policy does not ask for them"; failed=1 ;;

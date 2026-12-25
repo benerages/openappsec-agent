@@ -623,7 +623,7 @@ private:
     string
     formatGenericLogMessage(const GenericLogInfo &log_info)
     {
-        return "[" + log_info.severity + "] " + log_info.message;
+        return "[" + log_info.severity + "] " + HttpLogSecrets::messageForLog(log_info.message);
     }
 
     bool

@@ -143,6 +143,10 @@ NginxAttachmentOpaque::setSavedData(const string &name, const string &data, EnvK
 {
     saved_data[name] = data;
     ctx.registerValue(name, data, log_ctx);
+    if (name == HttpTransactionData::source_identifier) {
+        // from now on this address is used, also if setSourceIdentifier gets a cookie later
+        ctx.registerValue<bool>(HttpLogSecrets::source_identifier_is_secret, false);
+    }
 }
 
 bool
