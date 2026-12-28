@@ -117,6 +117,9 @@ if [ -f "$FILE" ]; then
     tar -xzvf "$FILE" -C /etc/cp/conf/waap
 fi
 
+# The services load their configuration once more when they have registered with the orchestration service.
+export FORCE_CONFIG_RELOAD=TRUE
+
 touch /etc/cp/watchdog/wd.startup
 /etc/cp/watchdog/cp-nano-watchdog >/dev/null 2>&1 &
 active_watchdog_pid=$!
