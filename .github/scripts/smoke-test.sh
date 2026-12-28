@@ -98,24 +98,27 @@ status() {
   curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Host: $1" "http://$address$2" || true
 }
 attack="/search?id=1'%20OR%201=1--"
-i=0
-blocked=0
 # five times in a row: nginx lets requests through until it has registered with the agent
-while [ "$blocked" -lt 5 ]; do
-  if [ "$(status app.example.com "$attack")" = 403 ] && [ "$(status other.example.net "$attack")" = 403 ]; then
-    blocked=$((blocked + 1))
-  else
-    blocked=0
-  fi
-  i=$((i + 1))
-  if [ "$i" -ge 90 ]; then
-    echo "the attack is not blocked:"
-    docker exec "$name-agent" open-appsec-ctl --status || true
-    docker logs "$name-nginx" 2>&1 | tail -n 20
-    exit 1
-  fi
-  sleep 1
-done
+wait_blocked() {
+  i=0
+  blocked=0
+  while [ "$blocked" -lt 5 ]; do
+    if [ "$(status app.example.com "$attack")" = 403 ] && [ "$(status other.example.net "$attack")" = 403 ]; then
+      blocked=$((blocked + 1))
+    else
+      blocked=0
+    fi
+    i=$((i + 1))
+    if [ "$i" -ge 90 ]; then
+      echo "$1the attack is not blocked:"
+      docker exec "$name-agent" open-appsec-ctl --status || true
+      docker logs "$name-nginx" 2>&1 | tail -n 20
+      exit 1
+    fi
+    sleep 1
+  done
+}
+wait_blocked ""
 for host in app.example.com other.example.net; do
   harmless=$(status "$host" "/search?id=1")
   [ "$harmless" = 200 ] || { echo "a harmless request to $host gets $harmless"; exit 1; }
@@ -139,5 +142,22 @@ fi
 # without it, the handler needs 15 to 25 % more CPU with the allocator of Alpine
 docker exec "$name-agent" sh -c 'pids=$(pidof cp-nano-http-transaction-handler) || exit 1; for p in $pids; do grep -q libjemalloc "/proc/$p/maps" || exit 1; done' \
   || { echo "the HTTP transaction handler does not use jemalloc"; exit 1; }
+# The handler also loads a policy that is written while it starts. To get this order, the watchdog starts it again
+# while the orchestration service pauses.
+docker exec "$name-agent" sh -c '
+  handler=$(pidof cp-nano-http-transaction-handler)
+  kill -STOP $(pidof cp-nano-orchestration)
+  mv /etc/cp/conf/waap/waap.policy /tmp/
+  kill -9 $handler
+  i=0
+  # once it listens (state 0A) on its port, 12000 or the next free one, it has read its files
+  until new=$(pidof cp-nano-http-transaction-handler) && [ "$new" != "$handler" ] && grep -q ":2EE[0-9A-F] .* 0A " /proc/net/tcp; do
+    i=$((i + 1))
+    [ "$i" -lt 60 ] || exit 1
+    sleep 1
+  done
+  mv /tmp/waap.policy /etc/cp/conf/waap/
+  kill -CONT $(pidof cp-nano-orchestration)' || { echo "the HTTP transaction handler is not started again"; exit 1; }
+wait_blocked "policy written during the start of the handler: "
 docker exec "$name-agent" open-appsec-ctl --status | grep -E "^(Version|AI model|Policy load)"
 echo "attacks are blocked, harmless requests get through"
