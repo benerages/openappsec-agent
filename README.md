@@ -25,6 +25,7 @@ Fixes:
 - Request bodies in gzip no longer leak memory ([upstream issue 470](https://github.com/openappsec/openappsec/issues/470)).
 - The HTTP transaction handler uses the memory allocator jemalloc. In our measurements this saves 14 to 21 % of its CPU time, and needs about 11 MB more memory for each worker process of NGINX. To use less memory for less speed, set `MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0,lg_tcache_max:13` for the container.
 - The output of shell commands is read completely, also when a line arrives in parts.
+- The entry script of the container starts the watchdog once, and again after it has stopped. It asks for the watchdog by its process ID.
 
 The image contains the basic ML model of this repository. You can mount the advanced model as with the upstream image; it has a license of its own.
 

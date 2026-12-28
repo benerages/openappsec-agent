@@ -123,9 +123,11 @@ active_watchdog_pid=$!
 while true; do
     if [ -f /tmp/restart_watchdog ]; then
         rm -f /tmp/restart_watchdog
-        kill -9 ${active_watchdog_pid}
+        kill -9 "${active_watchdog_pid}"
+        wait "${active_watchdog_pid}" 2>/dev/null
     fi
-    if [ ! "$(ps -f | grep cp-nano-watchdog | grep ${active_watchdog_pid})" ]; then
+    # Ask for the PID, not for the name: right after the start, the process does not have it yet.
+    if ! kill -0 "${active_watchdog_pid}" 2>/dev/null; then
         /etc/cp/watchdog/cp-nano-watchdog >/dev/null 2>&1 &
         active_watchdog_pid=$!
     fi
